@@ -14,6 +14,7 @@ import polars_nanook.polars_nanook as pcr
 from polars_nanook import constants
 from polars_nanook._tracing import traced
 from polars_nanook.constants import FRONTEND_DOMAIN
+from polars_nanook.context.cluster_info import ClusterInfo
 from polars_nanook.context.compute_connect_select import select_compute_cluster
 from polars_nanook.context.compute_status import ComputeContextStatus
 from polars_nanook.polars_nanook import (
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
     from urllib.parse import ParseResult, SplitResult
 
     from polars_nanook._typing import (
+        ComputeProvider,
         ConnectionMode,
         CPUArchitecture,
         LogLevel,
@@ -54,6 +56,8 @@ class ClientContext:
     submit queries to some compute destination.
     """
 
+    _cluster_info: ClusterInfo | None = None
+
     def __init__(self) -> None:
         self._compute_id: UUID | None = None
         self._connection_mode = pcr.DBClusterModeModel.Direct
@@ -61,6 +65,37 @@ class ClientContext:
 
     def _get_direct_client(self) -> pcr.SchedulerClient | None:
         return self._direct_client
+
+    def _fetch_cluster_info(self) -> ClusterInfo:
+        client = self._get_direct_client()
+        if client is None:
+            msg = "Cannot get cluster info, no direct client available"
+            raise RuntimeError(msg)
+        self._cluster_info = ClusterInfo(client.get_cluster_info())
+        return self._cluster_info
+
+    def cluster_info(self) -> ClusterInfo:
+        """Get static information about the cluster.
+
+        The information is fetched from the cluster's scheduler once and cached
+        until the connection to the cluster is reset, e.g. by stopping the
+        compute context.
+
+        Raises
+        ------
+        RuntimeError
+            If the compute context is not accessible or not in direct connection
+            mode.
+
+        Examples
+        --------
+        >>> ctx = pc.ClusterContext(uri="http://localhost")
+        >>> ctx.cluster_info().anonymous_result_location
+        's3://bucket/query_outputs/'
+        """
+        if self._cluster_info is None:
+            return self._fetch_cluster_info()
+        return self._cluster_info
 
     def show_versions(self) -> None:
         """Print the versions of the compute plane components.
@@ -78,12 +113,7 @@ class ClientContext:
         Polars Python Version: 1.38.1
         Polars Rust Revision: c1764bcd298d3d2cfab4629eb0a5c36be412786e
         """
-        client = self._get_direct_client()
-        if client is None:
-            msg = "Cannot show versions, no direct client available"
-            raise RuntimeError(msg)
-
-        versions = client.get_compute_versions()
+        versions = self.cluster_info().versions
         print(f"Compute Plane Version: {versions.compute_plane_version}")
         print(f"Polars Python Version: {versions.polars_python_version}")
         print(f"Polars Rust Revision: {versions.polars_rust_revision}")
@@ -217,16 +247,15 @@ class ComputeContext(ClientContext, ContextDecorator):
         The amount of RAM (in GB) each instance in the compute context
         should have access to. This acts as a lower bound, see `cpus`.
     cpu_architectures
-        The cpu architectures to consider. Defaults currently to x86 for compatibility
-        reasons. In the future include arm64 as well in the default list.
+        The cpu architectures to consider. Defaults to arm64, serverless compute only
+        supports arm64.
     instance_type
         The instance type to use.
     storage
         The amount of disk space (in GB) each instance in the compute context
-        should have access to.
+        should have access to. Not supported on serverless compute.
     cluster_size
         The number of machines to spin up in the cluster. Defaults to `1`.
-        Includes the optional big worker instance.
     requirements
         Path to a file or a file-like object [#filelike]_ containing dependencies to
         install in the compute context, in the `requirements.txt format`_.
@@ -249,6 +278,16 @@ class ComputeContext(ClientContext, ContextDecorator):
     idle_timeout_mins
         How many minutes a cluster can be idle before it will be automatically killed.
         The minimum is 10 minutes, by default it is set to 1 hour.
+    provider : {'aws', 'serverless'}
+        Where Polars Nanook provisions the compute context.
+        - aws: in the workspace's connected AWS account.
+        - serverless: on compute managed by Polars Nanook.
+        Defaults to `NANOOK_DEFAULT_PROVIDER`, then the workspace's default
+        provider.
+    region
+        The region to run serverless compute in, e.g. `"us-east-2"`. Pick the
+        region your data is in. Defaults to the workspace's default region. Not
+        supported with `provider="aws"`.
 
     Examples
     --------
@@ -310,7 +349,8 @@ class ComputeContext(ClientContext, ContextDecorator):
     -----
     .. note::
      If the `cpus`, `memory`, and `instance_type` parameters are not set, the parameters
-     are resolved with the default context specs of the workspace.
+     are resolved with the workspace's AWS cluster defaults; serverless compute has no
+     defaults, so `cpus` and `memory` must be set.
 
     .. rubric:: Footnotes
     .. [#filelike] By “file-like object” we refer to objects that have a read() method,
@@ -338,6 +378,8 @@ class ComputeContext(ClientContext, ContextDecorator):
         labels: list[str] | str | None = None,
         log_level: LogLevel | None = None,
         idle_timeout_mins: int | None = None,
+        provider: ComputeProvider | None = None,
+        region: str | None = None,
         insecure: bool = False,
         _specs: pcr.ComputeContextSpecs | None = None,
     ) -> None:
@@ -364,6 +406,8 @@ class ComputeContext(ClientContext, ContextDecorator):
                 or log_level is not None
                 or idle_timeout_mins is not None
                 or env_vars is not None
+                or provider is not None
+                or region is not None
             ):
                 msg = "cannot specify both `name` and any other specs"
                 raise ComputeClusterMisspecified(msg)
@@ -377,10 +421,8 @@ class ComputeContext(ClientContext, ContextDecorator):
                 cpu_architectures=m.cpu_architectures,
                 instance_type=m.instance_type,
                 storage=m.req_storage,
-                big_instance_type=m.big_instance_type,
-                big_instance_multiplier=m.req_big_instance_multiplier,
-                big_instance_storage=m.req_big_instance_storage,
                 cluster_size=m.cluster_size,
+                provider=pcr.ComputeProviderModel.Aws,
             )
 
             if m.live_cluster_id is None:
@@ -425,6 +467,10 @@ class ComputeContext(ClientContext, ContextDecorator):
                 instance_type=instance_type,
                 storage=storage,
                 cluster_size=cluster_size,
+                provider=pcr.ComputeProviderModel.from_str(provider)
+                if provider
+                else None,
+                region=region,
             )
 
             self._labels = [labels] if isinstance(labels, str) else labels
@@ -460,6 +506,7 @@ class ComputeContext(ClientContext, ContextDecorator):
             f"instance_type={self._specs.instance_type!r}, "
             f"storage={self._specs.storage!r}, "
             f"cluster_size={self._specs.cluster_size!r}, "
+            f"region={self._specs.region!r}, "
             f"connection_mode={self.connection_mode!r}, "
             f"insecure={self._insecure!r}, "
             f"workspace_name={self.workspace.name!r}, "
@@ -476,11 +523,9 @@ class ComputeContext(ClientContext, ContextDecorator):
                 cpu_architectures=model.cpu_architectures,
                 instance_type=model.instance_type,
                 storage=model.req_storage,
-                big_instance_type=model.big_instance_type,
-                big_instance_multiplier=model.req_big_instance_multiplier,
-                big_instance_storage=model.req_big_instance_storage,
                 cluster_size=model.cluster_size,
                 provider=model.deployment_type.provider(),
+                region=model.region,
             ),
             workspace=workspace,
             connection_mode=model.mode.as_str(),
@@ -547,9 +592,6 @@ class ComputeContext(ClientContext, ContextDecorator):
             cpu_architectures=self._specs.cpu_architectures,
             instance_type=self._specs.instance_type,
             storage=self._specs.storage,
-            big_instance_type=self._specs.big_instance_type,
-            big_instance_multiplier=self._specs.big_instance_multiplier,
-            big_instance_storage=self._specs.big_instance_storage,
             requirements_txt=self._requirements_txt,
             labels=self._labels,
             log_level=self.log_level,
@@ -609,15 +651,13 @@ class ComputeContext(ClientContext, ContextDecorator):
                 cpu_architectures=self._specs.cpu_architectures,
                 instance_type=self._specs.instance_type,
                 storage=self._specs.storage,
-                big_instance_type=self._specs.big_instance_type,
-                big_instance_multiplier=self._specs.big_instance_multiplier,
-                big_instance_storage=self._specs.big_instance_storage,
                 requirements_txt=self._requirements_txt,
                 labels=self._labels,
                 log_level=self.log_level,
                 idle_timeout_mins=self._idle_timeout_mins,
                 env_vars=self._env_vars,
                 provider=self._specs.provider,
+                region=self._specs.region,
             )
             self._compute_id = compute.id
 
@@ -669,6 +709,7 @@ class ComputeContext(ClientContext, ContextDecorator):
         constants.API_CLIENT.stop_compute_cluster(self.workspace.id, self._compute_id)
         self._last_known_status = ComputeContextStatus.STOPPED
         self._direct_client = None
+        self._cluster_info = None
 
     @classmethod
     def list(
@@ -802,6 +843,11 @@ class ComputeContext(ClientContext, ContextDecorator):
         return self._specs.cluster_size
 
     @property
+    def region(self) -> str | None:
+        """The region serverless compute runs in."""
+        return self._specs.region
+
+    @property
     def connection_mode(self) -> str:
         """In what way to connect to the compute cluster."""
         return self._connection_mode.as_str()
@@ -845,7 +891,10 @@ class ComputeContext(ClientContext, ContextDecorator):
         logger.debug("Successfully obtained compute server info")
 
         scheme = "https" if not self._insecure else "http"
-        tls_options = TLSOptions(ca_cert=str.encode(server_info.public_server_key))
+        ca_cert = server_info.public_server_key
+        tls_options = TLSOptions(
+            ca_cert=ca_cert.encode() if ca_cert is not None else None
+        )
 
         def endpoint_options(endpoint: ComputeClusterEndpointModel) -> ClientOptions:
             return ClientOptions(
@@ -971,14 +1020,12 @@ def _connect_direct(
     retried until `timeout`; once that gives up, fall back to polling the start
     status, which ends once the control plane marks the cluster started or failed.
     """
-    client = compute._get_direct_client()
-    assert client is not None
     start = time.time()
     give_up_at = start + timeout
     while True:
         next_deadline = time.time() + interval
         try:
-            client.get_compute_versions()
+            compute._fetch_cluster_info()
         except RuntimeError as e:
             logger.debug(
                 "Compute not reachable directly (%d seconds elapsed): %s",

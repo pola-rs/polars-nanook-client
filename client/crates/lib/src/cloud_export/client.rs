@@ -2,14 +2,16 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
+use client_core::utils::python_version_string;
 use client_core::{AutoRefreshApiControlPlaneClient, ControlPlaneClient};
 use pc_observatory_models::convert::{
     description_to_ir_visualization, description_to_physical_visualization,
 };
 use polars_axum_models::{
-    QueryFailedArgs, QueryObservedPlanArgs, QueryPhysNodeMetricsModel, QueryStartedArgs,
-    QueryUpdateArgs,
+    QueryFailedArgs, QueryHostInfoModel, QueryObservedPlanArgs, QueryPhysNodeMetricsModel,
+    QueryStartedArgs, QueryUpdateArgs,
 };
+use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 use uuid::Uuid;
 
 use crate::CTRL_PLN_CLIENT_GLOBAL;
@@ -19,6 +21,7 @@ use crate::cloud_export::QueryId;
 pub(crate) struct CloudApiClient {
     client: Arc<AutoRefreshApiControlPlaneClient>,
     workspace_id: Uuid,
+    host_info: QueryHostInfoModel,
 }
 
 impl CloudApiClient {
@@ -26,6 +29,7 @@ impl CloudApiClient {
         Self {
             client: CTRL_PLN_CLIENT_GLOBAL.clone(),
             workspace_id,
+            host_info: collect_host_info(),
         }
     }
 
@@ -34,8 +38,12 @@ impl CloudApiClient {
         query_id: QueryId,
         timestamp: DateTime<Utc>,
     ) -> anyhow::Result<()> {
+        let started = QueryStartedArgs {
+            timestamp,
+            host_info: Some(self.host_info.clone()),
+        };
         self.client
-            .observe_query_started(self.workspace_id, query_id, QueryStartedArgs { timestamp })
+            .observe_query_started(self.workspace_id, query_id, started)
             .await
             .context("failed to register query")
     }
@@ -105,6 +113,30 @@ impl CloudApiClient {
             )
             .await
             .context("failed to mark query failed")
+    }
+}
+
+fn collect_host_info() -> QueryHostInfoModel {
+    let cpus = std::thread::available_parallelism()
+        .ok()
+        .and_then(|cpus| u32::try_from(cpus.get()).ok());
+    let system = System::new_with_specifics(
+        RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()),
+    );
+    let memory_bytes = match system.total_memory() {
+        0 => None,
+        physical_memory => Some(
+            system
+                .cgroup_limits()
+                .map_or(physical_memory, |limits| limits.total_memory),
+        ),
+    };
+    QueryHostInfoModel {
+        python_version: python_version_string(),
+        os: std::env::consts::OS.to_owned(),
+        arch: std::env::consts::ARCH.to_owned(),
+        cpus,
+        memory_bytes,
     }
 }
 

@@ -36,7 +36,7 @@ from polars_nanook._tracing import traced
 from polars_nanook.polars_nanook import PlanFormatPy
 from polars_nanook.query.query_detail import QueryDetail
 from polars_nanook.query.query_info import QueryInfo
-from polars_nanook.query.query_result import QueryResult
+from polars_nanook.query.query_result import new_query_result
 from polars_nanook.query.query_status import QueryStatus
 
 if TYPE_CHECKING:
@@ -49,6 +49,8 @@ if TYPE_CHECKING:
         PlanType,
     )
     from polars_nanook.context import ClientContext, ComputeContext
+    from polars_nanook.query.dst import Dst
+    from polars_nanook.query.query_result import QueryResult
 
 
 class ArrowStreamExportable(typing.Protocol):
@@ -134,9 +136,10 @@ class ProxyQuery(InProgressQueryRemote):
     <class 'polars_nanook.query.query.ProxyQuery'>
     """
 
-    def __init__(self, query_id: UUID, workspace_id: UUID):
+    def __init__(self, query_id: UUID, workspace_id: UUID, dst: Dst | str | Path):
         self._query_id = query_id
         self._workspace_id = workspace_id
+        self._dst = dst
 
     def get_status(self) -> QueryStatus:
         query = constants.API_CLIENT.get_query(self._workspace_id, self._query_id)
@@ -147,9 +150,8 @@ class ProxyQuery(InProgressQueryRemote):
         self, status: QueryStatus, *, raise_on_failure: bool = True
     ) -> QueryResult:
         result_raw = constants.API_CLIENT.get_query_result(self._query_id)
-        result = QueryResult(
-            result=QueryInfo(id=self._query_id, inner=result_raw),
-            status=status,
+        result = new_query_result(
+            QueryInfo(id=self._query_id, inner=result_raw), status, self._dst
         )
 
         if raise_on_failure and status == QueryStatus.FAILED:
@@ -232,10 +234,12 @@ class DirectQuery(InProgressQueryRemote):
         query_id: UUID,
         client: pcr.SchedulerClient,
         cluster: ComputeContext | ClientContext,
+        dst: Dst | str | Path,
     ):
         self._query_id = query_id
         self._client = client
         self._cluster = cluster
+        self._dst = dst
         self._tag: bytes | None = None
 
         assert cluster._compute_id is not None
@@ -253,7 +257,7 @@ class DirectQuery(InProgressQueryRemote):
         assert query_info_py.status is not None
 
         status = QueryStatus._from_api_model(query_info_py.status)
-        result = QueryResult(result=query_info, status=status, query=self)
+        result = new_query_result(query_info, status, self._dst, query=self)
 
         if raise_on_failure and status == QueryStatus.FAILED:
             result.raise_err()
@@ -283,7 +287,11 @@ class DirectQuery(InProgressQueryRemote):
         A broken result stream only reports that it broke, not why. This raises the
         query's own error instead. It does nothing for a running or succeeded query.
         """
-        if self.get_status() not in (QueryStatus.FAILED, QueryStatus.CANCELED):
+        if self.get_status() not in (
+            QueryStatus.FAILED,
+            QueryStatus.CANCELED,
+            QueryStatus.CANCELING,
+        ):
             return
         result = self._await_result_via_wait(raise_on_failure=True)
         if result.status == QueryStatus.CANCELED:

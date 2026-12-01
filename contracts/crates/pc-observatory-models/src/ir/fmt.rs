@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Display, Write as _};
 
 use crate::Edge;
-use crate::fmt::{FmtStack, PrefixWrite, StackItem, display_trunc, iter_as_slice};
+use crate::fmt::{FmtStack, PrefixWrite, StackItem, display_trunc, iter_as_slice, slice_len};
 use crate::ir::IRVisualizationData;
 use crate::ir::models::{AggKind, IRNodeProperties, PartitioningModel, Predicate};
 
@@ -231,7 +231,7 @@ impl Display for IRDisplay<'_> {
                     write!(f, "SINK_MULTIPLE")?;
                 },
                 IRNodeProperties::Slice { offset, len } => {
-                    write!(f, "SLICE[offset: {offset}, len: {len}]")?;
+                    write!(f, "SLICE[offset: {offset}, len: {}]", slice_len(*len))?;
                 },
                 IRNodeProperties::Sort {
                     sort_columns,
@@ -250,6 +250,7 @@ impl Display for IRDisplay<'_> {
 
                         let mut comma = false;
                         if let Some((o, l, dyn_pred)) = slice {
+                            let l = slice_len(*l);
                             if let Some(dyn_pred) = &dyn_pred {
                                 write!(f, "slice: ({o}, {l}, {dyn_pred:?})")?;
                             } else {
@@ -301,10 +302,11 @@ impl Display for IRDisplay<'_> {
                     ..
                 } => {
                     let name = fmt::from_fn(|f| {
-                        if let Some(slice) = slice {
+                        if let Some((offset, len)) = slice {
                             write!(
                                 f,
-                                "SLICED UNION[maintain_order: {maintain_order}]: {slice:?}"
+                                "SLICED UNION[maintain_order: {maintain_order}]: ({offset}, {})",
+                                slice_len(*len)
                             )
                         } else {
                             write!(f, "UNION[maintain_order: {maintain_order}]")
@@ -514,7 +516,7 @@ fn fmt_scan(
     file_columns: Option<&[String]>,
     projection: Option<&[String]>,
     row_index: Option<(&str, Option<u64>)>,
-    pre_slice: Option<&(i64, u64)>,
+    pre_slice: Option<&(i64, Option<usize>)>,
     predicate: Option<&Predicate>,
 ) -> Result<(), fmt::Error> {
     write!(f, "{scan_type} SCAN ")?;
@@ -537,8 +539,8 @@ fn fmt_scan(
     if let Some(predicate) = predicate {
         writeln!(f, "SELECTION: {predicate}")?;
     }
-    if let Some(pre_slice) = pre_slice {
-        writeln!(f, "SLICE: {pre_slice:?}")?;
+    if let Some((offset, len)) = pre_slice {
+        writeln!(f, "SLICE: ({offset}, {})", slice_len(*len))?;
     }
     if let Some((name, offset)) = row_index {
         write!(f, "ROW_INDEX: {}", name)?;

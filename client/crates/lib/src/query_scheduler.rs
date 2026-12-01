@@ -4,20 +4,20 @@ use std::net::SocketAddr;
 use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::anyhow;
-use client_core::constants::SERVICE_NAME;
 use client_core::error::{ApiResult, ObservatoryTransportError, SchedulerTransportError};
 use client_core::{ApiError, ClientConfig, ControlPlaneClient, RUNTIME};
 use pc_observatory_models::QueryDetailModel;
 use pc_observatory_models::stages::StageGraphVisualizationData;
 use polars_axum_models::QueryStatusCodeModel;
 use polars_backend_client::client::user_agent;
+use polars_telemetry::http_client::TracingMiddleware;
 use protos_client_compute::client::client::SubmitQueryRequest;
 use protos_client_compute::client::{
-    ClientQueryPlans, ClientServiceClient, GetComputeVersionsRequest, GetQueryPlansRequest,
-    GetQueryResultResponse, PlanSelection, QueryStatus,
+    ClientQueryPlans, ClientServiceClient, ClusterInfo, GetClusterInfoRequest,
+    GetQueryPlansRequest, GetQueryResultResponse, PlanSelection, QueryStatus,
 };
 use protos_client_compute::proto::polars_cloud::compute_plane::client::v1::{
     self as proto, GetQueryStatusRequest,
@@ -29,11 +29,11 @@ use protos_common::tonic::transport::{Certificate, Channel, ClientTlsConfig, Uri
 use protos_common::tonic::{self, Code, Request};
 use protos_common::{
     ComputeVersions, MAX_MESSAGE_LENGTH_UNLIMITED, PlanFormat, QueryIdentifier, QueryInfo,
+    TryIntoInner,
 };
 use pyo3::exceptions::{PyRuntimeError, PyTimeoutError, PyValueError};
 use pyo3::prelude::*;
 use reqwest::header::{AUTHORIZATION, HeaderName, HeaderValue};
-use reqwest_otel::TracingMiddleware;
 use tokio_rustls::rustls;
 use tokio_rustls::rustls::client::danger::{
     HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier,
@@ -72,6 +72,7 @@ type SchedulerGRPCClient = ClientServiceClient<
 const CLIENT_VERSION_HEADER_NAME: HeaderName = HeaderName::from_static("x-client-version");
 const POLARS_VERSION_HEADER_NAME: HeaderName = HeaderName::from_static("x-polars-version");
 const GRPC_RETRY_CONNECTION_DEADLINE: Duration = Duration::from_secs(60);
+const RESULT_WAIT: Duration = Duration::from_secs(10);
 
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(20);
 
@@ -109,7 +110,9 @@ fn connect_scheduler(
 
     let stack =
         ServiceBuilder::new()
-            .layer(tower_otel::OtelLayer::client(SERVICE_NAME))
+            .layer(polars_telemetry::grpc::OtelLayer::client(
+                &options.uri.clone().into(),
+            ))
             .layer(SetMultipleRequestHeadersLayer::overriding(version_layers))
             .layer(SetMultipleRequestHeadersLayer::if_not_present(
                 options
@@ -255,7 +258,7 @@ pub enum PlanFormatPy {
     Json,
 }
 
-#[pyclass(skip_from_py_object, get_all)]
+#[pyclass(get_all)]
 pub struct QueryPlansPy {
     /// The format `ir_plan` is rendered in.
     pub format: PlanFormatPy,
@@ -263,11 +266,32 @@ pub struct QueryPlansPy {
     pub phys_plan: Option<String>,
 }
 
-#[pyclass(skip_from_py_object, get_all)]
+#[pyclass(get_all)]
+#[derive(Clone)]
 pub struct ComputeVersionsPy {
     pub compute_plane_version: String,
     pub polars_python_version: String,
     pub polars_rust_revision: String,
+}
+
+impl From<ComputeVersions> for ComputeVersionsPy {
+    fn from(versions: ComputeVersions) -> Self {
+        Self {
+            compute_plane_version: versions.compute_plane_version,
+            polars_python_version: versions.polars_python_version,
+            polars_rust_revision: versions.polars_rust_revision,
+        }
+    }
+}
+
+#[pyclass(get_all)]
+pub struct ClusterInfoPy {
+    pub versions: ComputeVersionsPy,
+    pub anonymous_result_location: Option<String>,
+    pub allow_local_sinks: bool,
+    pub allow_local_scans: bool,
+    pub max_workers_per_query: Option<u32>,
+    pub default_workers_per_query: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -487,16 +511,29 @@ impl SchedulerClient {
         py.detach(|| {
             let query_id = QueryIdentifier::from(query_id);
             RUNTIME.block_on(async move {
-                let timeout = Duration::from_millis(timeout_ms);
-                let mut req = Request::new(query_id.into());
-                req.set_timeout(timeout);
+                let deadline = Instant::now().checked_add(Duration::from_millis(timeout_ms));
                 let mut client = self.scheduler_client.inner.clone();
 
-                match tokio::time::timeout(timeout, client.get_query_result(req)).await {
-                    Ok(Ok(response)) => Ok(GetQueryResultResponse::from(response.into_inner())),
-                    Ok(Err(status)) if status.code() == Code::DeadlineExceeded => Err(timed_out()),
-                    Ok(Err(status)) => Err(ApiError::from(status)),
-                    Err(_) => Err(timed_out()),
+                loop {
+                    let wait = deadline.map_or(RESULT_WAIT, |deadline| {
+                        deadline
+                            .saturating_duration_since(Instant::now())
+                            .min(RESULT_WAIT)
+                    });
+                    if wait.is_zero() {
+                        return Err(timed_out());
+                    }
+                    let mut req = Request::new(query_id.into());
+                    req.set_timeout(wait);
+
+                    match tokio::time::timeout(wait, client.get_query_result(req)).await {
+                        Ok(Ok(response)) => {
+                            return Ok(response.try_into_inner::<GetQueryResultResponse>()?);
+                        },
+                        Ok(Err(status)) if status.code() == Code::DeadlineExceeded => continue,
+                        Ok(Err(status)) => return Err(ApiError::from(status)),
+                        Err(_) => continue,
+                    }
                 }
             })
         })?
@@ -583,10 +620,10 @@ impl SchedulerClient {
                     .clone()
                     .submit_query(req)
                     .await?;
-                Ok(result.into_inner())
+                let query_id: QueryIdentifier = result.try_into_inner()?;
+                Ok(query_id.inner)
             })
         })?
-        .map(|response| QueryIdentifier::from(response).inner)
     }
 
     pub fn get_query_details(&self, py: Python<'_>, query_id: Uuid) -> ApiResult<QueryDetailPy> {
@@ -678,25 +715,27 @@ impl SchedulerClient {
         })
     }
 
-    pub fn get_compute_versions(&self, py: Python<'_>) -> ApiResult<ComputeVersionsPy> {
-        let versions: ComputeVersions = py
+    pub fn get_cluster_info(&self, py: Python<'_>) -> ApiResult<ClusterInfoPy> {
+        let info: ClusterInfo = py
             .enter_rust(|| {
                 RUNTIME.block_on(async move {
-                    let req = Request::new(GetComputeVersionsRequest {}.into());
+                    let req = Request::new(GetClusterInfoRequest {}.into());
                     self.scheduler_client
                         .inner
                         .clone()
-                        .get_compute_versions(req)
+                        .get_cluster_info(req)
                         .await
                 })
             })??
-            .into_inner()
-            .into();
+            .try_into_inner()?;
 
-        Ok(ComputeVersionsPy {
-            compute_plane_version: versions.compute_plane_version,
-            polars_python_version: versions.polars_python_version,
-            polars_rust_revision: versions.polars_rust_revision,
+        Ok(ClusterInfoPy {
+            versions: info.versions.into(),
+            anonymous_result_location: info.anonymous_result_location,
+            allow_local_sinks: info.allow_local_sinks,
+            allow_local_scans: info.allow_local_scans,
+            max_workers_per_query: info.max_workers_per_query,
+            default_workers_per_query: info.default_workers_per_query,
         })
     }
 }
@@ -893,7 +932,7 @@ mod tests {
         // The middleware must add context before the Python API sees the error,
         // without changing the status code used by retry logic.
         let status = client
-            .get_compute_versions(Request::new(GetComputeVersionsRequest {}.into()))
+            .get_cluster_info(Request::new(GetClusterInfoRequest {}.into()))
             .await
             .unwrap_err();
         assert_eq!(status.code(), Code::Unavailable);
@@ -962,7 +1001,7 @@ mod tests {
             let mut client = SchedulerGrpcClient::new(channel);
             let error = client
                 .inner
-                .get_compute_versions(Request::new(GetComputeVersionsRequest {}.into()))
+                .get_cluster_info(Request::new(GetClusterInfoRequest {}.into()))
                 .await
                 .unwrap_err();
             assert_eq!(error.code(), code);
@@ -987,7 +1026,7 @@ mod tests {
         let mut client = SchedulerGrpcClient::new(channel).inner;
 
         let status = client
-            .get_compute_versions(Request::new(GetComputeVersionsRequest {}.into()))
+            .get_cluster_info(Request::new(GetClusterInfoRequest {}.into()))
             .await
             .unwrap_err();
         assert_eq!(status.code(), Code::Unavailable);

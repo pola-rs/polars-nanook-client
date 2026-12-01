@@ -6,11 +6,11 @@ use chrono::{SecondsFormat, Utc};
 use http::header::AUTHORIZATION;
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use polars_axum_models::*;
+use polars_telemetry::http_client::TracingMiddleware;
 #[cfg(feature = "pyo3")]
 use pyo3::pyclass;
 use reqwest::redirect;
 use reqwest_middleware::ClientBuilder;
-use reqwest_otel::TracingMiddleware;
 use uuid::Uuid;
 
 use crate::builder::ApiRequestBuilder;
@@ -552,6 +552,147 @@ impl ApiClient {
         .await
     }
 
+    pub async fn list_catalogs(&self, workspace_id: Uuid) -> Result<Vec<CatalogModel>> {
+        self.get(&format!("/api/v1/workspace/{workspace_id}/catalog"))
+            .await?
+            .json()
+            .await
+    }
+
+    pub async fn create_catalog(
+        &self,
+        workspace_id: Uuid,
+        params: &CreateCatalogArgs,
+    ) -> Result<CatalogModel> {
+        self.post(&format!("/api/v1/workspace/{workspace_id}/catalog"))
+            .json(params)
+            .await?
+            .json()
+            .await
+    }
+
+    pub async fn get_catalog(&self, workspace_id: Uuid, catalog_id: Uuid) -> Result<CatalogModel> {
+        self.get(&format!(
+            "/api/v1/workspace/{workspace_id}/catalog/{catalog_id}"
+        ))
+        .await?
+        .json()
+        .await
+    }
+
+    pub async fn update_catalog(
+        &self,
+        workspace_id: Uuid,
+        catalog_id: Uuid,
+        params: &UpdateCatalogArgs,
+    ) -> Result<CatalogModel> {
+        self.patch(&format!(
+            "/api/v1/workspace/{workspace_id}/catalog/{catalog_id}"
+        ))
+        .json(params)
+        .await?
+        .json()
+        .await
+    }
+
+    pub async fn delete_catalog(&self, workspace_id: Uuid, catalog_id: Uuid) -> Result<()> {
+        self.delete(&format!(
+            "/api/v1/workspace/{workspace_id}/catalog/{catalog_id}"
+        ))
+        .await?
+        .empty()
+        .await
+    }
+
+    pub async fn get_catalog_trust(
+        &self,
+        workspace_id: Uuid,
+        catalog_id: Uuid,
+        data_bucket: Option<&str>,
+    ) -> Result<CatalogTrustModel> {
+        self.get(&format!(
+            "/api/v1/workspace/{workspace_id}/catalog/{catalog_id}/trust"
+        ))
+        .parameter_opt("data_bucket", data_bucket.map(urlencoding::encode))
+        .await?
+        .json()
+        .await
+    }
+
+    pub async fn catalog_credentials(
+        &self,
+        workspace_id: Uuid,
+        catalog_name: &str,
+    ) -> Result<CatalogCredentialsModel> {
+        self.post(&format!(
+            "/api/v1/workspace/{workspace_id}/catalog/credentials"
+        ))
+        .json(&CatalogCredentialsArgs {
+            catalog_name: catalog_name.to_owned(),
+        })
+        .await?
+        .json()
+        .await
+    }
+
+    pub async fn test_catalog(&self, workspace_id: Uuid, catalog_id: Uuid) -> Result<CatalogModel> {
+        self.post(&format!(
+            "/api/v1/workspace/{workspace_id}/catalog/{catalog_id}/test"
+        ))
+        .await?
+        .json()
+        .await
+    }
+
+    pub async fn list_catalog_namespaces(
+        &self,
+        workspace_id: Uuid,
+        catalog_id: Uuid,
+        next_token: Option<&str>,
+    ) -> Result<CatalogNamespacesModel> {
+        self.get(&format!(
+            "/api/v1/workspace/{workspace_id}/catalog/{catalog_id}/namespace"
+        ))
+        .parameter_opt("next_token", next_token.map(urlencoding::encode))
+        .await?
+        .json()
+        .await
+    }
+
+    pub async fn list_catalog_tables(
+        &self,
+        workspace_id: Uuid,
+        catalog_id: Uuid,
+        namespace: &str,
+        next_token: Option<&str>,
+    ) -> Result<CatalogTablesModel> {
+        let namespace = urlencoding::encode(namespace);
+        self.get(&format!(
+            "/api/v1/workspace/{workspace_id}/catalog/{catalog_id}/namespace/{namespace}/table"
+        ))
+        .parameter_opt("next_token", next_token.map(urlencoding::encode))
+        .await?
+        .json()
+        .await
+    }
+
+    pub async fn get_catalog_table_schema(
+        &self,
+        workspace_id: Uuid,
+        catalog_id: Uuid,
+        namespace: &str,
+        table: &str,
+    ) -> Result<CatalogTableSchemaModel> {
+        let namespace = urlencoding::encode(namespace);
+        let table = urlencoding::encode(table);
+        self.get(&format!(
+            "/api/v1/workspace/{workspace_id}/catalog/{catalog_id}/namespace/{namespace}/table/{table}"
+        ))
+        .await?
+        .json()
+        .await
+    }
+
     pub async fn delete_label(&self, workspace_id: Uuid, label_id: Uuid) -> Result<()> {
         self.delete(&format!(
             "/api/v1/workspace/{workspace_id}/label/{label_id}"
@@ -690,6 +831,24 @@ impl ApiClient {
 
         self.get(&format!(
             "/api/v1/organization/{organization_id}/billing/histogram"
+        ))
+        .parameter("start", start.to_rfc3339_opts(SecondsFormat::Millis, true))
+        .parameter("end", end.to_rfc3339_opts(SecondsFormat::Millis, true))
+        .parameter("interval", window.interval.num_seconds())
+        .await?
+        .json()
+        .await
+    }
+
+    pub async fn get_workspace_billing_histogram(
+        &self,
+        workspace_id: Uuid,
+        window: &MetricWindow,
+    ) -> Result<Vec<WorkspaceBillingHistogramModel>> {
+        let TimeWindow { start, end } = window.window;
+
+        self.get(&format!(
+            "/api/v1/workspace/{workspace_id}/billing/histogram"
         ))
         .parameter("start", start.to_rfc3339_opts(SecondsFormat::Millis, true))
         .parameter("end", end.to_rfc3339_opts(SecondsFormat::Millis, true))
@@ -1294,6 +1453,32 @@ impl ApiClient {
         self.delete(&format!(
             "/api/v1/workspace/{workspace_id}/cluster-defaults"
         ))
+        .await?
+        .empty()
+        .await
+    }
+
+    pub async fn get_aws_defaults(
+        &self,
+        workspace_id: Uuid,
+    ) -> Result<Option<WorkspaceClusterDefaultsModel>> {
+        self.get(&format!(
+            "/api/v1/workspace/{workspace_id}/providers/aws/defaults"
+        ))
+        .await?
+        .json()
+        .await
+    }
+
+    pub async fn set_aws_defaults(
+        &self,
+        workspace_id: Uuid,
+        params: &WorkspaceClusterDefaultsModel,
+    ) -> Result<()> {
+        self.put(&format!(
+            "/api/v1/workspace/{workspace_id}/providers/aws/defaults"
+        ))
+        .json(params)
         .await?
         .empty()
         .await

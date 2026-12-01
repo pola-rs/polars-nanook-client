@@ -30,7 +30,7 @@ def build_ref_docs(ref: str) -> None:
        current `uv.lock` (to include all recent extensions),
     3. build a scratch virtual environment with `uv`,
     4. install that release from `polars-cloud` and the Sphinx dependencies,
-    5. run `make html` with `POLARS_CLOUD_DOCS_BASE_URL` set to its future URL
+    5. run `make html` with `NANOOK_DOCS_BASE_URL` set to its future URL
        destination to enable sitemap generation,
     6. delete the virtual environment and remove the git worktree.
 
@@ -101,8 +101,8 @@ def build_ref_docs(ref: str) -> None:
                 env={
                     **os.environ,
                     "BUILDING_SPHINX_DOCS": "1",
-                    "POLARS_CLOUD_DOCS_BASE_URL": f"{BASE_URL}/api/python/version/{version}/",
-                    "POLARS_CLOUD_VERSION": version,
+                    "NANOOK_DOCS_BASE_URL": f"{BASE_URL}/api/python/version/{version}/",
+                    "NANOOK_VERSION": version,
                     "SPHINXBUILD": f"{venv}/bin/sphinx-build",
                 },
             )

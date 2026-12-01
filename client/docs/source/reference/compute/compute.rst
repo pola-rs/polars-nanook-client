@@ -6,6 +6,7 @@ ComputeContext
 
 .. autoclass:: ComputeContext
     :members:
+    :inherited-members:
     :noindex:
     :autosummary:
     :autosummary-nosignatures:

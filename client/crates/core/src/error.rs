@@ -33,7 +33,7 @@ pub enum ApiError {
     #[error(transparent)]
     PyErr(#[from] PyErr),
     #[error(
-        "{0}\n\tLog in with `nanook login` or set the environment variables.\n\tSee https://docs.pola.rs/polars-cloud/explain/authentication/ for more details."
+        "{0}\n\tLog in with `nanook login` or set the environment variables.\n\tSee https://docs.nanook.pola.rs/run/authenticate/ for more details."
     )]
     AuthLoadError(DynError),
     #[error(transparent)]

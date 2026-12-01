@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use deprecation_macro::deprecated_since_client;
 #[cfg(feature = "server")]
 use garde::Validate;
 #[cfg(feature = "pyo3")]
@@ -36,12 +37,9 @@ pub struct ManifestModel {
     pub name: String,
     pub instance_type: Option<String>,
     pub cpu_architectures: Option<Vec<DBCPUArchitectureModel>>,
-    pub big_instance_type: Option<String>,
     pub req_ram_gb: Option<u32>,
     pub req_cpu_cores: Option<u32>,
     pub req_storage: Option<i32>,
-    pub req_big_instance_multiplier: Option<u32>,
-    pub req_big_instance_storage: Option<i32>,
     pub cluster_size: u32,
     pub mode: DBClusterModeModel,
     pub idle_timeout_mins: Option<i32>,
@@ -96,21 +94,6 @@ impl ManifestModel {
     #[getter]
     pub fn req_storage(&self) -> pyo3::PyResult<Option<i32>> {
         Ok(self.req_storage)
-    }
-
-    #[getter]
-    pub fn big_instance_type(&self) -> pyo3::PyResult<Option<&str>> {
-        Ok(self.big_instance_type.as_deref())
-    }
-
-    #[getter]
-    pub fn req_big_instance_multiplier(&self) -> pyo3::PyResult<Option<u32>> {
-        Ok(self.req_big_instance_multiplier)
-    }
-
-    #[getter]
-    pub fn req_big_instance_storage(&self) -> pyo3::PyResult<Option<i32>> {
-        Ok(self.req_big_instance_storage)
     }
 
     #[getter]
@@ -179,6 +162,7 @@ impl EntityOrdering for ManifestModel {
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[cfg_attr(feature = "server", derive(JsonSchema, Validate))]
 #[serde(deny_unknown_fields)]
+#[deprecated_since_client]
 pub struct PatchManifestArgs {
     #[cfg_attr(feature = "server", garde(skip))]
     pub name: String,
@@ -187,8 +171,13 @@ pub struct PatchManifestArgs {
     pub instance: InstanceSpecsModel,
     #[cfg_attr(feature = "server", garde(range(min = 16)))]
     pub storage: Option<u32>,
-    #[cfg_attr(feature = "server", garde(range(min = 16)))]
-    pub big_instance_storage: Option<u32>,
+    // Backwards compat: old clients send `big_instance_storage: null`. Accept and discard.
+    #[cfg(feature = "server")]
+    #[deprecated_since_client("0.13.1")]
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
+    #[garde(skip)]
+    pub big_instance_storage: Option<serde::de::IgnoredAny>,
     #[cfg_attr(feature = "server", garde(range(min = 1)))]
     pub cluster_size: u32,
     #[cfg_attr(feature = "server", garde(skip))]

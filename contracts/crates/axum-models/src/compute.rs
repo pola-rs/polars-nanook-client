@@ -79,8 +79,13 @@ pub struct RegisterComputeClusterManifestArgs {
     pub instance: InstanceSpecsModel,
     #[cfg_attr(feature = "server", garde(range(min = 16)))]
     pub storage: Option<u32>,
-    #[cfg_attr(feature = "server", garde(range(min = 16)))]
-    pub big_instance_storage: Option<u32>,
+    // Backwards compat: old clients send `big_instance_storage: null`. Accept and discard.
+    #[cfg(feature = "server")]
+    #[deprecated_since_client("0.13.1")]
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
+    #[garde(skip)]
+    pub big_instance_storage: Option<serde::de::IgnoredAny>,
     #[cfg_attr(feature = "server", garde(range(min = 1)))]
     pub cluster_size: u32,
     #[cfg_attr(feature = "server", garde(skip))]
@@ -136,8 +141,13 @@ pub struct StartComputeClusterArgs {
     pub instance: InstanceSpecsModel,
     #[cfg_attr(feature = "server", garde(range(min = 16)))]
     pub storage: Option<u32>,
-    #[cfg_attr(feature = "server", garde(range(min = 16)))]
-    pub big_instance_storage: Option<u32>,
+    // Backwards compat: old clients send `big_instance_storage: null`. Accept and discard.
+    #[cfg(feature = "server")]
+    #[deprecated_since_client("0.13.1")]
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
+    #[garde(skip)]
+    pub big_instance_storage: Option<serde::de::IgnoredAny>,
     #[cfg_attr(feature = "server", garde(range(min = 1)))]
     pub cluster_size: u32,
     #[cfg_attr(feature = "server", garde(skip))]
@@ -163,6 +173,10 @@ pub struct StartComputeClusterArgs {
     #[cfg_attr(feature = "server", garde(skip))]
     pub provider: Option<ComputeProviderModel>,
 
+    #[serde(default)]
+    #[cfg_attr(feature = "server", garde(skip))]
+    pub region: Option<String>,
+
     // Backwards compat: old clients send `settings: { client_public_key: "" }`
     // alongside `mode: "direct"`. Accept and discard.
     #[serde(default, skip_serializing)]
@@ -171,7 +185,7 @@ pub struct StartComputeClusterArgs {
     pub settings: Option<serde::de::IgnoredAny>,
 }
 
-#[cfg_attr(feature = "pyo3", pyclass(skip_from_py_object, get_all))]
+#[cfg_attr(feature = "pyo3", pyclass(get_all))]
 #[derive(Clone, Deserialize, Serialize, Debug)]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 pub struct ComputeClusterEndpointModel {
@@ -179,7 +193,7 @@ pub struct ComputeClusterEndpointModel {
     pub tls_server_name: Option<String>,
 }
 
-#[cfg_attr(feature = "pyo3", pyclass(skip_from_py_object, get_all))]
+#[cfg_attr(feature = "pyo3", pyclass(get_all))]
 #[derive(Deserialize, Serialize, Debug)]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 #[deprecated_since_client]
@@ -187,20 +201,30 @@ pub struct ComputeClusterPublicInfoModel {
     pub cluster_id: Uuid,
     #[deprecated_since_client("0.12.0")]
     pub public_address: String,
-    pub public_server_key: String,
+    pub public_server_key: Option<String>,
     pub scheduler: ComputeClusterEndpointModel,
     pub observatory: ComputeClusterEndpointModel,
 }
 
-#[cfg_attr(feature = "pyo3", pyclass(skip_from_py_object, get_all))]
+#[cfg_attr(feature = "pyo3", pyclass(get_all))]
 #[derive(Deserialize, Serialize, Debug)]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 pub struct ComputeClusterNodeInfoModel {
     pub cluster_id: Uuid,
     pub private_address: Option<String>,
-    pub cpus: Option<i32>,
-    pub memory_mb: Option<i32>,
-    pub storage_mb: Option<i32>,
+    pub node_name: Option<String>,
+}
+
+pub fn node_name(cluster_id: Uuid, hostname: &str) -> Option<String> {
+    if let Some(pod) = hostname.strip_prefix(&format!("{cluster_id}-")) {
+        return pod.rsplit('-').next().map(str::to_owned);
+    }
+    let ip = hostname
+        .split('.')
+        .next()?
+        .strip_prefix("ip-")?
+        .replace('-', ".");
+    ip.parse::<std::net::Ipv4Addr>().is_ok().then_some(ip)
 }
 
 #[derive(Deserialize, Serialize, Debug)]
@@ -212,7 +236,7 @@ pub struct SupportedVersionsModel {
 
 impl EntityOrdering for ComputeClusterNodeInfoModel {
     fn order_fields() -> &'static [&'static str] {
-        &["cpus", "memory_mb", "storage_mb"]
+        &["created_at"]
     }
 }
 
@@ -405,9 +429,6 @@ pub struct ComputeModel {
     pub req_ram_gb: Option<u32>,
     pub req_cpu_cores: Option<u32>,
     pub req_storage: Option<i32>,
-    pub big_instance_type: Option<String>,
-    pub req_big_instance_multiplier: Option<u32>,
-    pub req_big_instance_storage: Option<i32>,
     pub ram_mib: Option<i64>,
     pub vcpus: Option<i32>,
     pub storage_gb: Option<i32>,
@@ -417,6 +438,7 @@ pub struct ComputeModel {
     pub request_time: DateTime<Utc>,
     pub mode: DBClusterModeModel,
     pub deployment_type: ClusterDeploymentModel,
+    pub region: Option<String>,
     #[cfg_attr(feature = "server", schemars(with = "Option<String>"))]
     pub polars_version: Option<VersionNumber>,
     #[cfg_attr(feature = "server", schemars(with = "Option<String>"))]
@@ -444,6 +466,13 @@ impl EntityOrdering for ComputeModel {
 
     fn default_ordering() -> Option<(&'static str, DefaultSortDirection)> {
         Some(("id", DefaultSortDirection::Desc))
+    }
+
+    fn column_mapping(field: &str) -> &str {
+        match field {
+            "vcpus" => "millivcpus",
+            field => field,
+        }
     }
 }
 
@@ -496,21 +525,6 @@ impl ComputeModel {
     }
 
     #[getter]
-    pub fn big_instance_type(&self) -> pyo3::PyResult<Option<&str>> {
-        Ok(self.big_instance_type.as_deref())
-    }
-
-    #[getter]
-    pub fn req_big_instance_multiplier(&self) -> pyo3::PyResult<Option<u32>> {
-        Ok(self.req_big_instance_multiplier)
-    }
-
-    #[getter]
-    pub fn req_big_instance_storage(&self) -> pyo3::PyResult<Option<i32>> {
-        Ok(self.req_big_instance_storage)
-    }
-
-    #[getter]
     pub fn ram_mib(&self) -> pyo3::PyResult<Option<i64>> {
         Ok(self.ram_mib)
     }
@@ -548,6 +562,11 @@ impl ComputeModel {
     #[getter]
     pub fn deployment_type(&self) -> pyo3::PyResult<ClusterDeploymentModel> {
         Ok(self.deployment_type)
+    }
+
+    #[getter]
+    pub fn region(&self) -> pyo3::PyResult<Option<&str>> {
+        Ok(self.region.as_deref())
     }
 
     #[getter]

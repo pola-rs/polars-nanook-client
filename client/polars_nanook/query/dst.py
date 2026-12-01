@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any, Literal
 
+    import deltalake
     import polars.io.iceberg
     import pyiceberg.table
     from polars._typing import (
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
     from polars.interchange import CompatLevel
     from polars.io.cloud import CredentialProviderFunction
     from polars.io.partition import PartitionBy
+
+    from polars_nanook._typing import DeltaWriteMode
 
 
 class Dst: ...
@@ -378,6 +381,7 @@ class IcebergDst(Dst):
         mode: Literal["append", "overwrite"],
         catalog: pyiceberg.catalog.Catalog
         | polars.io.iceberg.IcebergCatalogConfig
+        | str
         | None = None,
         storage_options: dict[str, Any] | None = None,
     ) -> None:
@@ -395,6 +399,7 @@ class IcebergDst(Dst):
         catalog
             PyIceberg catalog to load the table from if the provided `target`
             was a table identifier.
+            A string is the name of a catalog connected to the workspace.
         storage_options
             Extra options for the storage backends supported by `pyiceberg`.
             For cloud storages, this may include configurations for authentication etc.
@@ -404,6 +409,36 @@ class IcebergDst(Dst):
         self.target = target
         self.mode = mode
         self.catalog = catalog
+        self.storage_options = storage_options
+
+
+class DeltaDst(Dst):
+    def __init__(
+        self,
+        target: str | Path | deltalake.DeltaTable,
+        *,
+        mode: DeltaWriteMode = "error",
+        storage_options: dict[str, str] | None = None,
+    ) -> None:
+        """Delta Lake destination arguments.
+
+        Parameters
+        ----------
+        target
+            URI of a table or a DeltaTable object.
+        mode : {'error', 'append', 'overwrite', 'ignore'}
+            How to handle existing data.
+
+            - If 'error', throw an error if the table already exists (default).
+            - If 'append', will add new data.
+            - If 'overwrite', will replace table with new data.
+            - If 'ignore', will not write anything if table already exists.
+        storage_options
+            Extra options for the storage backends supported by `deltalake`.
+            For cloud storages, this may include configurations for authentication etc.
+        """
+        self.target = target
+        self.mode = mode
         self.storage_options = storage_options
 
 

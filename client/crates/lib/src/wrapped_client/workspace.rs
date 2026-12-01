@@ -61,7 +61,7 @@ impl WrappedAPIClient {
         py: Python,
         workspace_id: Uuid,
     ) -> Result<Option<WorkspaceClusterDefaultsModel>, ApiError> {
-        py.enter_rust(|| RUNTIME.block_on(self.client.get_cluster_defaults(workspace_id))?)
+        py.enter_rust(|| RUNTIME.block_on(self.client.get_aws_defaults(workspace_id))?)
     }
 
     #[pyo3(signature=(workspace_id, instance_type, cpus, ram_gb, storage, cpu_architectures, cluster_size)
@@ -82,7 +82,6 @@ impl WrappedAPIClient {
             instance_specs: if let Some(instance_type) = instance_type {
                 InstanceSpecsModel::InstanceType {
                     standard: instance_type,
-                    big: None,
                 }
             } else if let Some(cpus) = cpus
                 && let Some(ram_gb) = ram_gb
@@ -91,8 +90,7 @@ impl WrappedAPIClient {
                     cpus,
                     ram_gb,
                     cpu_architectures: cpu_architectures
-                        .unwrap_or_else(DBCPUArchitectureModel::defaults),
-                    multiplier: None,
+                        .unwrap_or_else(|| vec![DBCPUArchitectureModel::Arm64]),
                 }
             } else {
                 return Err(PyRuntimeError::new_err(
@@ -104,9 +102,7 @@ impl WrappedAPIClient {
             cluster_size,
         };
 
-        py.enter_rust(|| {
-            RUNTIME.block_on(self.client.set_cluster_defaults(workspace_id, &params))?
-        })
+        py.enter_rust(|| RUNTIME.block_on(self.client.set_aws_defaults(workspace_id, &params))?)
     }
 
     #[pyo3(signature=(name=None, organization_id=None))]

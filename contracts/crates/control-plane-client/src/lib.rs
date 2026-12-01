@@ -6,6 +6,5 @@ mod middleware;
 pub mod versions;
 pub use middleware::RetryTransientMiddleware;
 
-/// Keycloak client that end users authorize as: the CLI login, the frontend and the MCP
-/// server's OAuth metadata all name it.
+/// Keycloak client that end users authorize as: the CLI login and the frontend name it.
 pub static LOGIN_CLIENT_ID: &str = "PolarsCloud";

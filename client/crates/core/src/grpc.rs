@@ -1,13 +1,12 @@
 use polars_backend_client::client::user_agent;
+use polars_telemetry::grpc::{OtelLayer, OtelService};
 use protos_client_control::{ClientServiceClient, MAX_MESSAGE_LENGTH_CONTROL_PLANE, tonic};
 use protos_common::tonic::Request;
 use protos_common::tonic::service::interceptor::InterceptedService;
 use protos_common::tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 use tower::Layer;
-use tower_otel::{OtelLayer, OtelService};
 
 use crate::VERSIONS;
-use crate::constants::SERVICE_NAME;
 
 pub type ControlPlaneGRPCClient = ClientServiceClient<
     InterceptedService<OtelService<Channel>, fn(Request<()>) -> tonic::Result<Request<()>>>,
@@ -19,6 +18,7 @@ pub fn get_control_plane_client(api_addr: &str) -> ControlPlaneGRPCClient {
     let endpoint: Endpoint = api_addr
         .parse()
         .expect("resolve_api_addr only returns addresses that parse as an endpoint");
+    let telemetry = OtelLayer::client(endpoint.uri());
 
     let channel = endpoint
         .user_agent(user_agent(
@@ -33,12 +33,9 @@ pub fn get_control_plane_client(api_addr: &str) -> ControlPlaneGRPCClient {
         .unwrap_or_else(|e| panic!("could not configure TLS for {api_addr:?} ({e})"))
         .connect_lazy();
 
-    ClientServiceClient::with_interceptor(
-        OtelLayer::client(SERVICE_NAME).layer(channel),
-        version_interceptor as _,
-    )
-    .max_encoding_message_size(MAX_MESSAGE_LENGTH_CONTROL_PLANE)
-    .max_decoding_message_size(MAX_MESSAGE_LENGTH_CONTROL_PLANE)
+    ClientServiceClient::with_interceptor(telemetry.layer(channel), version_interceptor as _)
+        .max_encoding_message_size(MAX_MESSAGE_LENGTH_CONTROL_PLANE)
+        .max_decoding_message_size(MAX_MESSAGE_LENGTH_CONTROL_PLANE)
 }
 
 #[allow(clippy::result_large_err)]

@@ -1,20 +1,21 @@
 use std::fmt::Display;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::anyhow;
 use directories::BaseDirs;
+use polars_axum_models::ComputeProviderModel;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::client_trait::ControlPlaneClient;
 use crate::constants::{
     ACCESS_TOKEN_FILENAME, API_ADDR_ENV, API_DOMAIN_PREFIX_ENV, DEFAULT_API_DOMAIN_PREFIX,
-    DEFAULT_DOMAIN, DEFAULT_ORGANIZATION_ID_ENV, DEFAULT_WORKSPACE_ID_ENV, DOMAIN_ENV,
-    REFRESH_TOKEN_FILENAME, USER_NAME_ENV, legacy_env_var,
+    DEFAULT_DOMAIN, DEFAULT_ORGANIZATION_ID_ENV, DEFAULT_PROVIDER_ENV, DEFAULT_WORKSPACE_ID_ENV,
+    DOMAIN_ENV, REFRESH_TOKEN_FILENAME, USER_NAME_ENV, legacy_env_var,
 };
 use crate::error::ApiError;
 use crate::{ACCESS_TOKEN_PATH_ENV, AuthError};
@@ -246,7 +247,7 @@ impl ClientConfig {
             .map_err(|e| AuthError::new(&format!("Failed to serialize config: {e}")))?;
 
         let tmp = dir.join(format!(".{CONFIG_FILENAME}.tmp"));
-        fs::write(&tmp, contents)
+        write_owner_only(&tmp, contents.as_bytes())
             .map_err(|e| AuthError::new(&format!("Failed to write config: {e}")))?;
 
         let destination = Self::config_path(dir);
@@ -258,6 +259,21 @@ impl ClientConfig {
 
         Ok(())
     }
+}
+
+fn write_owner_only(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    if let Err(e) = fs::remove_file(path)
+        && e.kind() != ErrorKind::NotFound
+    {
+        return Err(e);
+    }
+
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+
+    options.open(path)?.write_all(contents)
 }
 
 /// Order of resolution = (explicit) argument -> env -> config -> (if available) server or hardcoded default
@@ -277,6 +293,20 @@ impl ClientConfig {
         legacy_env_var(DEFAULT_ORGANIZATION_ID_ENV)
             .and_then(|value| Uuid::parse_str(value.trim()).ok())
             .or_else(|| Self::global().default_organization_id)
+    }
+
+    pub fn resolve_default_provider(
+        provider: Option<ComputeProviderModel>,
+    ) -> Option<ComputeProviderModel> {
+        provider.or_else(|| {
+            std::env::var(DEFAULT_PROVIDER_ENV).ok().and_then(|value| {
+                value
+                    .trim()
+                    .parse()
+                    .inspect_err(|e| warn_user(format!("ignoring {DEFAULT_PROVIDER_ENV}: {e}")))
+                    .ok()
+            })
+        })
     }
 
     pub fn resolve_domain() -> String {
@@ -495,5 +525,31 @@ mod tests {
         assert!(!legacy.exists());
 
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn flush_writes_owner_only_file() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("client-config-perms-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let stale_tmp = dir.join(format!(".{CONFIG_FILENAME}.tmp"));
+        fs::write(&stale_tmp, "").unwrap();
+        fs::set_permissions(&stale_tmp, fs::Permissions::from_mode(0o644)).unwrap();
+
+        let config = ClientConfig {
+            config_dir: dir.clone(),
+            ..Default::default()
+        };
+        config.flush().unwrap();
+
+        let mode = fs::metadata(ClientConfig::config_path(&dir))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+
+        fs::remove_dir_all(dir).unwrap();
     }
 }

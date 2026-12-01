@@ -535,6 +535,10 @@ class Workspace:
         match provider:
             case ProviderType.AWS:
                 self.aws.connect(verify=verify)
+            case ProviderType.SERVERLESS:
+                print(
+                    "Serverless compute is enabled by default, there is nothing to connect."
+                )
 
     @traced
     @deprecated("`deploy` has been deprecated, use `connect_provider` instead.")

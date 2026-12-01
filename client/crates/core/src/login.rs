@@ -49,7 +49,7 @@ If your browser did not open automatically, please go to the following URL:
             "No browser could be opened. You can visit the URL manually or consider using another authentication method."
         );
         println!(
-            "See https://docs.pola.rs/polars-cloud/explain/service-accounts/ for more information."
+            "See https://docs.nanook.pola.rs/account/workspace/service-accounts/ for more information."
         );
     }
 

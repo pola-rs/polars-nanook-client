@@ -74,7 +74,7 @@ pub enum IRNodeProperties {
         subset: Option<Vec<String>>,
         maintain_order: bool,
         keep_strategy: String,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
     },
     ExtContext {
         num_contexts: usize,
@@ -91,7 +91,7 @@ pub enum IRNodeProperties {
         #[serde(flatten)]
         agg_kind: AggKind,
         maintain_order: bool,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
     },
     HConcat {
         num_inputs: Option<usize>,
@@ -114,11 +114,11 @@ pub enum IRNodeProperties {
         maintain_order: String,
         validation: String,
         suffix: Option<String>,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
     },
     CrossJoin {
         maintain_order: String,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
         predicate: Option<Predicate>,
         suffix: Option<String>,
     },
@@ -133,7 +133,7 @@ pub enum IRNodeProperties {
         projection: Option<Vec<String>>,
         row_index_name: Option<String>,
         row_index_offset: Option<u64>,
-        pre_slice: Option<(i64, u64)>,
+        pre_slice: Option<(i64, Option<usize>)>,
         predicate: Option<Predicate>,
         predicate_file_skip_applied: Option<PredicateFileSkip>,
         has_table_statistics: bool,
@@ -157,18 +157,18 @@ pub enum IRNodeProperties {
     },
     Slice {
         offset: i64,
-        len: u64,
+        len: Option<usize>,
     },
     Sort {
         sort_columns: Vec<SortColumn>,
-        slice: Option<(i64, usize, Option<String>)>,
+        slice: Option<(i64, Option<usize>, Option<String>)>,
         maintain_order: bool,
         limit: Option<u64>,
     },
     Union {
         num_inputs: Option<usize>,
         maintain_order: bool,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
     },
     //
     // Feature gated
@@ -184,7 +184,7 @@ pub enum IRNodeProperties {
         /// [value, dtype_str]
         tolerance: Option<[String; 2]>,
         suffix: Option<String>,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
         coalesce: String,
         allow_eq: bool,
         check_sortedness: bool,
@@ -194,14 +194,14 @@ pub enum IRNodeProperties {
         right_on: Vec<String>,
         inequality_operators: Vec<String>,
         suffix: Option<String>,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
     },
     RangeJoin {
         left_on: Vec<String>,
         right_on: Vec<String>,
         inequality_operators: Vec<String>,
         suffix: Option<String>,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
     },
     DynamicGroupBy {
         index_column: String,
@@ -224,7 +224,7 @@ pub enum IRNodeProperties {
         period: String,
         offset: String,
         closed_window: String,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
     },
     MergeSorted {
         keys: Vec<String>,

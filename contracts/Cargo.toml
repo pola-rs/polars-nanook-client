@@ -19,13 +19,16 @@ futures-core = { version = "0.3.31" }
 futures-util = { version = "0.3.31", default-features = false, features = ["async-await", "std"] }
 garde = { version = "0.22.0", features = ["derive", "email", "regex"] }
 headers = "0.4"
-http = "1.1"
+http = "1.5"
 http-body = "1.1"
 http-body-util = "0.1.4"
 jsonwebtoken = "10.3.0"
-opentelemetry = { version = "0.32.0" }
-opentelemetry-http = { version = "0.32.0" }
-opentelemetry-semantic-conventions = { version = "0.32.0", features = ["semconv_experimental"] }
+opentelemetry = { version = "0.33.1" }
+opentelemetry-http = { version = "0.33.1" }
+opentelemetry-otlp = { version = "0.33.1", features = ["grpc-tonic"] }
+opentelemetry-semantic-conventions = { version = "0.33.1", features = ["semconv_experimental"] }
+opentelemetry_sdk = { version = "0.33.1", features = ["trace"] }
+otel-log-bridge = { path = "crates/otel-log-bridge" }
 pc-mcp = { path = "crates/pc-mcp" }
 pc-observatory-api = { path = "crates/pc-observatory-api" }
 pc-observatory-database = { path = "crates/pc-observatory-database" }
@@ -37,6 +40,7 @@ polars-api-error = { path = "crates/polars-api-error" }
 polars-axum-models = { path = "crates/axum-models" }
 polars-descriptions = { path = "../contracts/crates/polars-descriptions-lib", package = "polars-descriptions-lib" }
 polars-rest = { path = "crates/polars-rest" }
+polars-telemetry = { path = "crates/polars-telemetry" }
 proc-macro2 = "1.0"
 prost = "0.14.3"
 prost-types = "0.14.3"
@@ -44,20 +48,20 @@ protos-client-compute = { path = "crates/protos-client-compute" }
 protos-common = { path = "crates/protos-common" }
 protos-compute-internal = { path = "crates/protos-compute-internal" }
 protos-compute-license = { path = "crates/protos-compute-license" }
-pyo3 = { version = "0.29.0", features = ["abi3-py311", "chrono", "uuid"] }
+pyo3 = { version = "0.30", features = ["abi3-py311", "chrono", "uuid"] }
 quote = "1.0"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
 redact = "0.1"
 regex = { version = "1.11" }
 reqwest = { version = "0.13", default-features = false, features = ["json", "http2"] }
 reqwest-middleware = "0.5.1"
-reqwest-otel = { path = "crates/reqwest-otel" }
 reqwest-retry = { version = "0.9.1", default-features = false }
-rmcp = { version = "3.4", default-features = false, features = [
+rmcp = { version = "3.8", default-features = false, features = [
   "server",
   "macros",
   "transport-streamable-http-server",
 ] }
+rstest = "0.25.0"
 schemars = { version = "0.9.0", features = ["uuid1", "chrono04"] }
 semver = { version = "1.0.27", features = ["serde"] }
 serde = { version = "1.0", features = ["derive", "rc"] }
@@ -81,8 +85,9 @@ tower-http = { version = "0.6", default-features = false, features = [
   "request-id",
 ] }
 tracing = "0.1.41"
-tracing-opentelemetry = "0.33"
+tracing-opentelemetry = "0.34"
 trait-variant = "0.1.2"
+urlencoding = "2.1"
 utils = { path = "crates/utils" }
 uuid = { version = "1.23", features = ["v4", "v7", "serde"] }
 version-number = { path = "crates/version-number" }
@@ -93,7 +98,7 @@ edition = "2024"
 homepage = "https://www.pola.rs/"
 license = "MIT"
 publish = false
-repository = "https://github.com/pola-rs/polars-cloud-client"
+repository = "https://github.com/pola-rs/polars-nanook-client"
 
 [workspace.lints.clippy]
 needless_return = "allow"

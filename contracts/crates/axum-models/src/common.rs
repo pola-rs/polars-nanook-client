@@ -5,6 +5,8 @@ use garde::Validate;
 use regex::Regex;
 use serde::Deserialize;
 
+pub const MAX_METRIC_BINS: i64 = 2147;
+
 #[derive(Deserialize, Debug)]
 #[cfg_attr(feature = "server", derive(schemars::JsonSchema, Validate))]
 pub struct TimeWindow {
@@ -35,7 +37,13 @@ pub struct MetricWindow {
     pub window: TimeWindow,
     #[serde(with = "duration_seconds")]
     #[cfg_attr(feature = "server", schemars(with = "u64"))]
-    #[cfg_attr(feature = "server", garde(custom(is_at_least_five_minutes)))]
+    #[cfg_attr(
+        feature = "server",
+        garde(
+            custom(is_at_least_five_minutes),
+            custom(has_at_most_max_bins(&self.window))
+        )
+    )]
     pub interval: chrono::Duration,
 }
 
@@ -45,6 +53,23 @@ fn is_at_least_five_minutes(interval: &chrono::Duration, _ctx: &()) -> garde::Re
         Ok(())
     } else {
         Err(garde::Error::new("interval must be at least 5 minutes"))
+    }
+}
+
+#[cfg(feature = "server")]
+fn has_at_most_max_bins(
+    window: &TimeWindow,
+) -> impl FnOnce(&chrono::Duration, &()) -> garde::Result + '_ {
+    move |interval, _ctx| {
+        let bins = (window.end - window.start).num_seconds() / interval.num_seconds().max(1);
+        if bins <= MAX_METRIC_BINS {
+            Ok(())
+        } else {
+            Err(garde::Error::new(format!(
+                "the interval would lead to {bins} data points, more than the maximum of \
+                 {MAX_METRIC_BINS}, reduce the interval or the time range"
+            )))
+        }
     }
 }
 
@@ -74,6 +99,9 @@ pub trait EntityOrdering {
     }
     fn tiebreaker_field() -> Option<&'static str> {
         None
+    }
+    fn column_mapping(field: &str) -> &str {
+        field
     }
 }
 

@@ -430,7 +430,12 @@ fn to_phys_props(props: PhysicalPropsDescription) -> PhysNodeProperties {
             PhysNodeProperties::IsFirstDistinct { keys }
         },
         PhysicalPropsDescription::Slice { offset, length } => {
-            PhysNodeProperties::Slice { offset, length }
+            // The model keeps a signed offset so plans stored before Polars made it unsigned still
+            // deserialize.
+            PhysNodeProperties::Slice {
+                offset: i64::try_from(offset).expect("slice offset should fit in an i64"),
+                length,
+            }
         },
         PhysicalPropsDescription::TopK {
             by_exprs,
@@ -459,14 +464,14 @@ fn to_phys_props(props: PhysicalPropsDescription) -> PhysNodeProperties {
             alpha,
             adjust,
             bias,
-            min_periods,
+            min_samples,
             ignore_nulls,
         } => PhysNodeProperties::Ewm {
             variant,
             alpha,
             adjust,
             bias,
-            min_periods,
+            min_periods: min_samples,
             ignore_nulls,
         },
         PhysicalPropsDescription::SemiAntiJoin {
@@ -608,5 +613,28 @@ mod tests {
         let json = r#"{"id":5,"type_id":"Default","title":null,"subtitle":null,"properties":{"type":"Default"},"warnings":[]}"#;
         let node: PhysNodeInfo = serde_json::from_str(json).unwrap();
         assert_eq!(node.origin_node_id, None);
+    }
+
+    #[test]
+    fn slice_lengths_stored_before_they_were_optional_still_deserialize() {
+        let json = r#"{"type":"Slice","offset":3,"length":5}"#;
+        let props: PhysNodeProperties = serde_json::from_str(json).unwrap();
+        assert!(matches!(
+            props,
+            PhysNodeProperties::Slice {
+                offset: 3,
+                length: Some(5)
+            }
+        ));
+
+        let json = r#"{"type":"Sort","sort_columns":[],"slice":[-2,10],"multithreaded":true,"maintain_order":false,"limit":null}"#;
+        let props: PhysNodeProperties = serde_json::from_str(json).unwrap();
+        assert!(matches!(
+            props,
+            PhysNodeProperties::Sort {
+                slice: Some((-2, Some(10))),
+                ..
+            }
+        ));
     }
 }

@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::OrganizationPlanModel;
+use crate::{ClusterDeploymentModel, OrganizationPlanModel};
 
 #[cfg_attr(feature = "pyo3", pyclass(from_py_object, get_all, eq, eq_int))]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
@@ -39,6 +39,7 @@ pub enum BillingProviderModel {
 pub enum CreditLedgerKindModel {
     SignupCredits,
     BilledToProvider,
+    ReturnedFromProvider,
 }
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
@@ -143,7 +144,7 @@ pub struct OrganizationPlanDetailsModel {
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[cfg_attr(feature = "server", derive(Validate, JsonSchema))]
 pub struct BillingSubscribeModel {
-    #[cfg_attr(feature = "server", garde(skip))]
+    #[cfg_attr(feature = "server", garde(length(min = 1)))]
     pub registration_token: String,
 }
 
@@ -156,6 +157,14 @@ pub struct BillingHistogramModel {
     pub cents: i64,
 }
 
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[cfg_attr(feature = "server", derive(JsonSchema))]
+pub struct WorkspaceBillingHistogramModel {
+    pub timestamp: DateTime<Utc>,
+    pub deployment: ClusterDeploymentModel,
+    pub cents: i64,
+}
+
 #[cfg_attr(feature = "pyo3", pyclass(from_py_object, get_all))]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 #[derive(Clone, Deserialize, Serialize, Debug)]
@@ -163,16 +172,13 @@ pub struct OrganizationBillingDetailsModel {
     pub provider: BillingProviderModel,
     pub external_customer_id: String,
     pub organization_id: Option<Uuid>,
-    pub external_product_id: Option<String>,
-    pub external_subscription_id: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
     pub subscription_status: SubscriptionStatusModel,
     pub subscribed_at: Option<DateTime<Utc>>,
     pub subscribed_until: Option<DateTime<Utc>>,
     /// A plan change that takes effect at the end of the current billing period.
     pub scheduled_plan_change: Option<ScheduledPlanChangeModel>,
+    /// Since when the provider fails to collect a payment
+    pub past_due_since: Option<DateTime<Utc>>,
 }
 
 #[cfg_attr(feature = "pyo3", pyclass(from_py_object, get_all))]

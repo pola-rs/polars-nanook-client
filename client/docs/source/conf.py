@@ -98,11 +98,11 @@ html_show_sourcelink = False
 static_assets_root = "https://raw.githubusercontent.com/pola-rs/polars-static/master"
 
 # Specify version for version switcher dropdown menu
-client_version = os.environ.get("POLARS_CLOUD_VERSION", "")
+client_version = os.environ.get("NANOOK_VERSION", "")
 version_match = re.fullmatch(r"(\d+\.\d+\.\d+).*", client_version)
 switcher_version = version_match.group(1) if version_match is not None else "dev"
 
-docs_base_url = os.environ.get("POLARS_CLOUD_DOCS_BASE_URL")
+docs_base_url = os.environ.get("NANOOK_DOCS_BASE_URL")
 if docs_base_url is not None:
     extensions.append("sphinx_sitemap")
     html_baseurl = docs_base_url.rstrip("/") + "/"

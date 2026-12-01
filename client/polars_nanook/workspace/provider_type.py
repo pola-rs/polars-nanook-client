@@ -7,6 +7,7 @@ class ProviderType(Enum):
     """The type of infrastructure providers for workspaces."""
 
     AWS = 0
+    SERVERLESS = 1
 
     def __repr__(self) -> str:
         return self.name

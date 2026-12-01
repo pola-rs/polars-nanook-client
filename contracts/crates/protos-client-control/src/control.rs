@@ -1,5 +1,7 @@
 use bytes::Bytes;
-use protos_common::{ComputeIdentifier, QueryIdentifier, QueryResult, map_trait};
+use protos_common::{
+    ComputeIdentifier, QueryIdentifier, QueryResult, map_trait, parse_field, required,
+};
 use tonic::{Request, Response, Status};
 
 mod proto {
@@ -42,9 +44,13 @@ impl From<QueryResult> for proto::GetQueryResultResponse {
     }
 }
 
-impl From<proto::GetQueryResultResponse> for QueryResult {
-    fn from(proto::GetQueryResultResponse { result }: proto::GetQueryResultResponse) -> Self {
-        result.unwrap().into()
+impl TryFrom<proto::GetQueryResultResponse> for QueryResult {
+    type Error = Status;
+
+    fn try_from(
+        proto::GetQueryResultResponse { result }: proto::GetQueryResultResponse,
+    ) -> Result<Self, Self::Error> {
+        Ok(required(result, "result")?.into())
     }
 }
 
@@ -56,15 +62,21 @@ impl From<QueryIdentifier> for proto::SubmitQueryResponse {
     }
 }
 
-impl From<proto::SubmitQueryResponse> for QueryIdentifier {
-    fn from(proto::SubmitQueryResponse { query_id }: proto::SubmitQueryResponse) -> Self {
-        query_id.unwrap().into()
+impl TryFrom<proto::SubmitQueryResponse> for QueryIdentifier {
+    type Error = Status;
+
+    fn try_from(
+        proto::SubmitQueryResponse { query_id }: proto::SubmitQueryResponse,
+    ) -> Result<Self, Self::Error> {
+        query_id.try_into()
     }
 }
 
-impl From<proto::GetQueryResultRequest> for QueryIdentifier {
-    fn from(value: proto::GetQueryResultRequest) -> Self {
-        value.query_id.unwrap().query_id.parse().unwrap()
+impl TryFrom<proto::GetQueryResultRequest> for QueryIdentifier {
+    type Error = Status;
+
+    fn try_from(value: proto::GetQueryResultRequest) -> Result<Self, Self::Error> {
+        value.query_id.try_into()
     }
 }
 impl From<QueryIdentifier> for proto::GetQueryResultRequest {
@@ -76,6 +88,7 @@ impl From<QueryIdentifier> for proto::GetQueryResultRequest {
 }
 
 pub mod server {
+    use protos_client_compute::client::QuerySettings;
     use protos_common::QueryInfo;
 
     use super::*;
@@ -87,14 +100,21 @@ pub mod server {
         pub query_info: QueryInfo,
     }
 
-    impl From<proto::SubmitQueryRequest> for SubmitQueryRequest {
-        fn from(value: proto::SubmitQueryRequest) -> Self {
-            Self {
-                compute_id: value.compute_id.unwrap().compute_id.parse().unwrap(),
+    impl TryFrom<proto::SubmitQueryRequest> for SubmitQueryRequest {
+        type Error = Status;
+
+        fn try_from(value: proto::SubmitQueryRequest) -> Result<Self, Self::Error> {
+            // Stored opaquely and decoded by the compute plane, so reject it here
+            QuerySettings::try_decode(value.settings.clone())?;
+            Ok(Self {
+                compute_id: parse_field(
+                    &required(value.compute_id, "compute_id")?.compute_id,
+                    "compute_id",
+                )?,
                 settings: value.settings,
                 plan: value.plan,
                 query_info: value.query_info.map(Into::into).unwrap_or_default(),
-            }
+            })
         }
     }
 }

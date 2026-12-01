@@ -22,6 +22,7 @@ pub use identifier::{ComputeIdentifier, QueryIdentifier, TaskIdentifier};
 pub use prost::bytes::Bytes;
 pub use query_info::*;
 use serde::{Deserialize, Serialize};
+use tonic::Status;
 use uuid::Uuid;
 
 impl From<String> for common::Destination {
@@ -114,14 +115,74 @@ impl From<QueryIdentifier> for common::QueryId {
     }
 }
 
-impl From<&common::QueryId> for QueryIdentifier {
-    fn from(value: &common::QueryId) -> Self {
-        Self::from_str(&value.query_id).expect("invalid query identifier")
+impl TryFrom<&common::QueryId> for QueryIdentifier {
+    type Error = Status;
+
+    fn try_from(value: &common::QueryId) -> Result<Self, Self::Error> {
+        parse_field(&value.query_id, "query_id")
     }
 }
 
-impl From<common::QueryId> for QueryIdentifier {
-    fn from(value: common::QueryId) -> Self {
-        Self::from_str(&value.query_id).expect("invalid query identifier")
+impl TryFrom<common::QueryId> for QueryIdentifier {
+    type Error = Status;
+
+    fn try_from(value: common::QueryId) -> Result<Self, Self::Error> {
+        Self::try_from(&value)
+    }
+}
+
+/// Every message carries its query id as an optional `query_id` field.
+impl TryFrom<Option<common::QueryId>> for QueryIdentifier {
+    type Error = Status;
+
+    fn try_from(value: Option<common::QueryId>) -> Result<Self, Self::Error> {
+        required(value, "query_id")?.try_into()
+    }
+}
+
+/// Rejects a request that left out a message field the server can't do without.
+pub fn required<T>(value: Option<T>, field: &str) -> Result<T, Status> {
+    value.ok_or_else(|| Status::invalid_argument(format!("missing {field}")))
+}
+
+/// Rejects a request whose field doesn't parse, without echoing the value back.
+pub fn parse_field<T: FromStr>(value: &str, field: &str) -> Result<T, Status> {
+    value
+        .parse()
+        .map_err(|_| Status::invalid_argument(format!("invalid {field}")))
+}
+
+pub trait TryMapRequest<P> {
+    /// A body that doesn't convert is the caller's fault, so it is rejected as is.
+    fn try_map<T: TryFrom<P, Error = Status>>(self) -> Result<tonic::Request<T>, Status>;
+}
+
+impl<P> TryMapRequest<P> for tonic::Request<P> {
+    fn try_map<T: TryFrom<P, Error = Status>>(self) -> Result<tonic::Request<T>, Status> {
+        let (metadata, extensions, body) = self.into_parts();
+        Ok(tonic::Request::from_parts(
+            metadata,
+            extensions,
+            T::try_from(body)?,
+        ))
+    }
+}
+
+pub trait TryIntoInner<P> {
+    /// A body that doesn't convert means our own server is broken, so it is reported.
+    fn try_into_inner<T: TryFrom<P, Error = Status>>(self) -> Result<T, Status>;
+}
+
+impl<P> TryIntoInner<P> for tonic::Response<P> {
+    fn try_into_inner<T: TryFrom<P, Error = Status>>(self) -> Result<T, Status> {
+        T::try_from(self.into_inner()).map_err(|error| {
+            polars_telemetry::exception!(
+                error_type: "invalid_response",
+                error: error,
+                response = std::any::type_name::<P>(),
+                "Server sent an invalid response"
+            );
+            Status::internal("server sent an invalid response")
+        })
     }
 }

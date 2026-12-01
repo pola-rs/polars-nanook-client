@@ -10,13 +10,20 @@ from polars_nanook.query.query import (
 from polars_nanook.query.query_detail import QueryDetail, QueryPlanTiming
 from polars_nanook.query.query_in_progress import DirectQuery, ProxyQuery
 from polars_nanook.query.query_info import QueryInfo
-from polars_nanook.query.query_result import QueryResult, StageStatistics
+from polars_nanook.query.query_result import (
+    DeltaQueryResult,
+    IcebergQueryResult,
+    QueryResult,
+    StageStatistics,
+)
 from polars_nanook.query.query_status import QueryStatus
 
 __all__ = [
     "CsvDst",
+    "DeltaQueryResult",
     "DirectQuery",
     "ExecuteRemote",
+    "IcebergQueryResult",
     "IpcDst",
     "LazyFrameRemote",
     "LineageContext",

@@ -1,8 +1,5 @@
-// https://github.com/PyO3/pyo3/pull/6309
-// TODO: remove when PyO3 is updated to 0.30
-#![cfg_attr(feature = "pyo3", allow(clippy::clone_on_copy))]
-
 mod aws;
+mod catalog;
 mod common;
 mod compute;
 mod compute_telemetry;
@@ -10,6 +7,8 @@ mod error_response;
 mod label;
 mod manifest;
 mod notification;
+#[cfg(all(test, feature = "server"))]
+mod old_client_compat_tests;
 mod on_prem;
 mod organization;
 mod organization_billing;
@@ -27,6 +26,7 @@ mod workspace_onboarding;
 mod workspace_token;
 
 pub use aws::*;
+pub use catalog::*;
 pub use common::*;
 pub use compute::*;
 pub use compute_telemetry::*;

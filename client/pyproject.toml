@@ -27,13 +27,17 @@ classifiers = [
 ]
 dependencies = [
   # uncomment if we want a specific commit
-  # "polars[rt64, cloudpickle]@git+https://github.com/pola-rs/polars.git@7f902bd3ffd27ff82d14278a09a295ff2f7aed92#subdirectory=py-polars",
-  # "polars-runtime-64@git+https://github.com/pola-rs/polars.git@7f902bd3ffd27ff82d14278a09a295ff2f7aed92#subdirectory=py-polars/runtime/polars-runtime-64",
-  # "polars-runtime-32@git+https://github.com/pola-rs/polars.git@7f902bd3ffd27ff82d14278a09a295ff2f7aed92#subdirectory=py-polars/runtime/polars-runtime-32",
-  "polars[rt64,cloudpickle] == 2.1.0",
+  # "polars[rt64, cloudpickle]@git+https://github.com/pola-rs/polars.git@08b2814ce6386c0efe0fea512912353f42a8b7b6#subdirectory=py-polars",
+  # "polars-runtime-64@git+https://github.com/pola-rs/polars.git@08b2814ce6386c0efe0fea512912353f42a8b7b6#subdirectory=py-polars/runtime/polars-runtime-64",
+  # "polars-runtime-32@git+https://github.com/pola-rs/polars.git@08b2814ce6386c0efe0fea512912353f42a8b7b6#subdirectory=py-polars/runtime/polars-runtime-32",
+  "polars[rt64,cloudpickle] == 2.2.0",
   # 4.5 is the first release with `deprecated`.
   'typing-extensions >= 4.5; python_version <= "3.12"',
 ]
+
+[project.optional-dependencies]
+# `glue` and `rest-sigv4` bring boto3, which `CatalogResolver` signs catalog requests with.
+pyiceberg = ["pyiceberg[glue,rest-sigv4] >= 0.12"]
 
 [project.scripts]
 nanook = "polars_nanook:cli_main"

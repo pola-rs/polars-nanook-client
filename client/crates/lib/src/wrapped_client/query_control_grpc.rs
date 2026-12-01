@@ -6,7 +6,7 @@ use protos_client_control::{
 };
 use protos_common::prost::Message;
 use protos_common::tonic::Request;
-use protos_common::{QueryIdentifier, QueryInfo};
+use protos_common::{QueryIdentifier, QueryInfo, QueryResult, TryIntoInner};
 use pyo3::exceptions::PyValueError;
 use pyo3::{Python, pymethods};
 use uuid::Uuid;
@@ -27,13 +27,13 @@ impl WrappedAPIClient {
                 |mut client: ControlPlaneGRPCClient, request: Request<_>| async move {
                     client
                         .get_query_result(request)
-                        .await
-                        .map(|res| res.into_inner())
+                        .await?
+                        .try_into_inner::<QueryResult>()
                 },
                 req,
             )
         })
-        .map(|query_info| query_result_to_py(py, query_info.into(), None, None))
+        .map(|query_info| query_result_to_py(py, query_info, None, None))
     }
 
     pub fn submit_query(
@@ -65,10 +65,9 @@ impl WrappedAPIClient {
             let req = Request::new(proto);
             CTRL_PLN_CLIENT_GLOBAL.call_grpc(
                 |mut client: ClientServiceClient<_>, request: Request<_>| async move {
-                    client
-                        .submit_query(request)
-                        .await
-                        .map(|res| QueryIdentifier::from(res.into_inner()).inner)
+                    let query_id: QueryIdentifier =
+                        client.submit_query(request).await?.try_into_inner()?;
+                    Ok(query_id.inner)
                 },
                 req,
             )

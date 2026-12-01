@@ -29,6 +29,7 @@ FileType: TypeAlias = Literal[
     "none", "unknown", "parquet", "ipc", "csv", "ndjson", "json"
 ]
 ScalingMode: TypeAlias = Literal["auto", "single-node", "distributed"]
+DeltaWriteMode: TypeAlias = Literal["error", "append", "overwrite", "ignore"]
 
 
 class DistributedKwargs(TypedDict, total=False):

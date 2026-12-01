@@ -1,0 +1,79 @@
+[package]
+name = "polars-telemetry"
+edition.workspace = true
+license = "LicenseRef-Polars-Custom"
+publish.workspace = true
+
+[features]
+default = []
+exporter = [
+  "dep:opentelemetry-otlp",
+  "opentelemetry-otlp/grpc-tonic",
+  "opentelemetry-otlp/http-proto",
+  "opentelemetry-otlp/reqwest-blocking-client",
+  "opentelemetry-otlp/reqwest-rustls",
+  "opentelemetry-otlp/gzip-tonic",
+  "opentelemetry-otlp/gzip-http",
+  "opentelemetry-otlp/tls-aws-lc",
+  "opentelemetry-otlp/tls-roots",
+  "opentelemetry-otlp/logs",
+  "opentelemetry-otlp/trace",
+]
+grpc = [
+  "dep:http-body",
+  "dep:tower",
+  "tonic/transport",
+  "tonic/codegen",
+  "tonic/tls-native-roots",
+  "tonic/zstd",
+]
+http-server = [
+  "dep:axum",
+  "axum/tokio",
+  "dep:tower",
+  "dep:tower-http",
+  "tower-http/request-id",
+  "tower-http/trace",
+]
+http-client = ["dep:reqwest-middleware", "dep:async-trait"]
+subscriber = [
+  "exporter",
+  "dep:opentelemetry_sdk",
+  "dep:otel-log-bridge",
+  "dep:tracing-log",
+  "tracing-subscriber/env-filter",
+]
+
+[dependencies]
+async-trait = { workspace = true, optional = true }
+axum = { workspace = true, optional = true }
+http = { workspace = true }
+http-body = { version = "1", optional = true }
+opentelemetry = { workspace = true }
+opentelemetry-http = { workspace = true }
+opentelemetry-otlp = { workspace = true, optional = true }
+opentelemetry-semantic-conventions = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["logs"], optional = true }
+otel-log-bridge = { workspace = true, optional = true }
+reqwest-middleware = { workspace = true, optional = true }
+tonic = { version = "0.14", default-features = false }
+tower = { workspace = true, optional = true }
+tower-http = { version = "0.6", default-features = false, optional = true }
+tracing = { workspace = true }
+tracing-log = { version = "0.2", default-features = false, optional = true }
+tracing-opentelemetry = { version = "0.34", default-features = false }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
+url = "2"
+
+[dev-dependencies]
+futures-util = { workspace = true }
+http-body-util = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["logs", "testing"] }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt"] }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

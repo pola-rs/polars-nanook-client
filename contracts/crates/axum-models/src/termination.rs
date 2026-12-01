@@ -12,6 +12,8 @@ pub enum TerminationReasonModel {
     StoppedByUser,
     StoppedInactive,
     Failed,
+    LimitExceeded,
+    PaymentRequired,
 }
 
 #[cfg_attr(feature = "pyo3", pyclass(from_py_object, get_all))]

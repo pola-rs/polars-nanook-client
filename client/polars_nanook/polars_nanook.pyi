@@ -23,6 +23,7 @@ __all__ = [
     "AwsConnectionStatusModel",
     "ClientOptions",
     "ClusterDeploymentModel",
+    "ClusterInfoPy",
     "ComputeClusterEndpointModel",
     "ComputeClusterMisspecified",
     "ComputeClusterNodeInfoModel",
@@ -55,6 +56,7 @@ __all__ = [
     "QueryDetailPy",
     "QueryEngineModel",
     "QueryExecuteUntilModel",
+    "QueryHostModel",
     "QueryInfoPy",
     "QueryMetricPoller",
     "QueryModel",
@@ -69,6 +71,7 @@ __all__ = [
     "StageStatsPy",
     "StatusModel",
     "TLSOptions",
+    "TableVersionPy",
     "TerminationModel",
     "TerminationReasonModel",
     "TraceSpan",
@@ -212,9 +215,6 @@ class WorkspaceModel:
         `.aws.is_connected()` to check whether AWS is connected.
     """
 
-    idle_timeout_mins: int
-    """The time a cluster can be idle before it will be automatically killed"""
-
     created_at: datetime
     """Creation timestamp."""
 
@@ -230,9 +230,7 @@ class ComputeClusterNodeInfoModel:
 
     cluster_id: UUID
     private_address: str | None
-    cpus: int | None
-    memory_mb: int | None
-    storage_mb: int | None
+    node_name: str | None
 
 @final
 class DefaultComputeSpecs:
@@ -328,6 +326,7 @@ class QueryStatusCodeModel(Enum):
     Success = 3
     Failed = 4
     Canceled = 5
+    Canceling = 6
 
 @final
 class QueryTypeModel(Enum):
@@ -388,6 +387,18 @@ class QueryWithStateTimingAndResultModel:
     """Details about the state of the query"""
     state_timing: QueryStateTimingModel
     result: ResultModel | None
+    host_info: QueryHostModel | None
+    """The machine the query ran on, for queries exported by OSS cloud export."""
+
+@final
+class QueryHostModel:
+    client_version: str | None
+    polars_version: str | None
+    python_version: str | None
+    os: str | None
+    arch: str | None
+    cpus: int | None
+    memory_bytes: int | None
 
 @final
 class TerminationReasonModel(Enum):
@@ -401,6 +412,12 @@ class TerminationReasonModel(Enum):
 
     Failed = 2
     """The instance failed."""
+
+    LimitExceeded = 3
+    """The instance was stopped because an organization limit was exceeded."""
+
+    PaymentRequired = 4
+    """The instance was stopped because the organization has no way to pay for it."""
 
 @final
 class TerminationModel:
@@ -491,15 +508,6 @@ class ManifestModel:
     req_storage: int | None
     """Requested disk storage in GiB."""
 
-    big_instance_type: str | None
-    """Type of the optional big worker instance (e.g., instance type string)."""
-
-    req_big_instance_multiplier: int | None
-    """Requested big worker multiplier."""
-
-    req_big_instance_storage: int | None
-    """Requested big worker disk storage in GiB."""
-
     cluster_size: int
     """Number of compute nodes in the cluster."""
 
@@ -564,15 +572,6 @@ class ComputeModel:
     req_storage: int | None
     """Requested disk storage in GiB."""
 
-    big_instance_type: str | None
-    """Type of the optional big worker instance (e.g., instance type string)."""
-
-    req_big_instance_multiplier: int | None
-    """Requested big worker multiplier."""
-
-    req_big_instance_storage: int | None
-    """Requested big worker disk storage in GiB."""
-
     cluster_size: int
     """Number of compute nodes in the cluster."""
 
@@ -590,6 +589,9 @@ class ComputeModel:
 
     deployment_type: ClusterDeploymentModel
     """Where the compute cluster's compute runs."""
+
+    region: str | None
+    """The region the compute cluster runs in."""
 
     log_level: LogLevelModel
     """Log level of the compute cluster."""
@@ -636,7 +638,7 @@ class ComputeClusterEndpointModel:
 class ComputeClusterPublicInfoModel:
     cluster_id: UUID
     public_address: str
-    public_server_key: str
+    public_server_key: str | None
     scheduler: ComputeClusterEndpointModel
     observatory: ComputeClusterEndpointModel
 
@@ -756,6 +758,20 @@ class QueryInfoPy:
     phys_plan_dot: str | None
     stages_stats: Any | None
     status: QueryStatusCodeModel | None
+    table_version: TableVersionPy | None
+
+class TableVersionPy:
+    @final
+    class Delta(TableVersionPy):
+        __match_args__ = ("version",)
+        version: int | None
+        def __new__(cls, version: int | None) -> TableVersionPy.Delta: ...
+
+    @final
+    class Iceberg(TableVersionPy):
+        __match_args__ = ("snapshot_id",)
+        snapshot_id: int | None
+        def __new__(cls, snapshot_id: int | None) -> TableVersionPy.Iceberg: ...
 
 @final
 class TLSOptions:
@@ -960,6 +976,9 @@ class ApiClient:
     ) -> WorkspaceModel: ...
     def delete_on_prem_workspace(self, workspace_id: UUID) -> None: ...
     def get_workspace(self, workspace_id: UUID) -> WorkspaceModel: ...
+    def get_catalog_credentials(
+        self, workspace_id: UUID, catalog_name: str
+    ) -> tuple[dict[str, str], dict[str, str]]: ...
     def get_workspaces(
         self, name: str | None = None, organization_id: UUID | None = None
     ) -> list[WorkspaceModel]: ...
@@ -1002,9 +1021,6 @@ class ApiClient:
         cpu_architectures: list[DBCPUArchitectureModel] | None,
         instance_type: str | None,
         storage: int | None,
-        big_instance_type: str | None,
-        big_instance_multiplier: int | None,
-        big_instance_storage: int | None,
         requirements_txt: str | None,
         env_vars: dict[str, str],
         labels: list[str] | None,
@@ -1030,15 +1046,13 @@ class ApiClient:
         cpu_architectures: list[DBCPUArchitectureModel] | None,
         instance_type: str | None,
         storage: int | None,
-        big_instance_type: str | None,
-        big_instance_multiplier: int | None,
-        big_instance_storage: int | None,
         requirements_txt: str | None,
         env_vars: dict[str, str],
         labels: list[str] | None,
         log_level: LogLevelModel | None,
         idle_timeout_mins: int | None,
         provider: ComputeProviderModel | None,
+        region: str | None,
     ) -> ComputeModel: ...
     def get_compute_clusters(
         self, workspace_id: UUID, *, status: list[ComputeStatusModel] | None = None
@@ -1093,6 +1107,15 @@ class ComputeVersionsPy:
     polars_rust_revision: str
 
 @final
+class ClusterInfoPy:
+    versions: ComputeVersionsPy
+    anonymous_result_location: str | None
+    allow_local_sinks: bool
+    allow_local_scans: bool
+    max_workers_per_query: int | None
+    default_workers_per_query: int | None
+
+@final
 class QueryCloudObserver:
     def __new__(cls, workspace_id: UUID) -> QueryCloudObserver: ...
     def on_query_started(self, query_id: UUID) -> None: ...
@@ -1144,7 +1167,7 @@ class SchedulerClient:
         phys: PlanFormatPy | None = None,
         ir: bool = False,
     ) -> QueryPlansPy: ...
-    def get_compute_versions(self) -> ComputeVersionsPy: ...
+    def get_cluster_info(self) -> ClusterInfoPy: ...
     def get_query_details(self, query_id: UUID) -> QueryDetailPy: ...
     def scan_flight(self, query_id: UUID) -> FlightResult | None: ...
 
@@ -1163,23 +1186,19 @@ class ComputeContextSpecs:
         memory: int | None = None,
         cpu_architectures: list[DBCPUArchitectureModel] | None = None,
         instance_type: str | None = None,
-        big_instance_type: str | None = None,
-        big_instance_multiplier: int | None = None,
         storage: int | None = None,
-        big_instance_storage: int | None = None,
         cluster_size: int,
         provider: ComputeProviderModel | None = None,
+        region: str | None = None,
     ) -> ComputeContextSpecs: ...
     cpus: int | None
     memory: int | None
     cpu_architectures: list[DBCPUArchitectureModel] | None
     instance_type: str | None
-    big_instance_type: str | None
-    big_instance_multiplier: int | None
     storage: int | None
-    big_instance_storage: int | None
     cluster_size: int
     provider: ComputeProviderModel | None
+    region: str | None
 
 def resolve_compute_context_specs(
     workspace_id: UUID,
@@ -1188,8 +1207,7 @@ def resolve_compute_context_specs(
     cpu_architectures: list[DBCPUArchitectureModel] | None = None,
     instance_type: str | None = None,
     storage: int | None = None,
-    big_instance_type: str | None = None,
-    big_instance_multiplier: int | None = None,
-    big_instance_storage: int | None = None,
     cluster_size: int | None = None,
+    provider: ComputeProviderModel | None = None,
+    region: str | None = None,
 ) -> ComputeContextSpecs: ...

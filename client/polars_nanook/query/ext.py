@@ -14,6 +14,7 @@ from polars_nanook.query.dst import (
     CallbackDst,
     ClientDst,
     CsvDst,
+    DeltaDst,
     IcebergDst,
     IpcDst,
     ParquetDst,
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Literal, Unpack
 
+    import deltalake
     import pyiceberg.catalog
     from polars import DataFrame, QueryOptFlags
     from polars._typing import (
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
     from polars.io.partition import PartitionBy
 
     from polars_nanook._typing import (
+        DeltaWriteMode,
         DistributedKwargs,
         Engine,
         ExecuteUntil,
@@ -953,6 +956,7 @@ class LazyFrameRemote:
         mode: Literal["append", "overwrite"],
         catalog: pyiceberg.catalog.Catalog
         | polars.io.iceberg.IcebergCatalogConfig
+        | str
         | None = None,
         storage_options: dict[str, Any] | None = None,
         optimizations: QueryOptFlags = DEFAULT_QUERY_OPT_FLAGS,
@@ -971,6 +975,7 @@ class LazyFrameRemote:
         catalog
             PyIceberg catalog to load the table from if the provided `target`
             was a table identifier.
+            A string is the name of a catalog connected to the workspace.
         storage_options
             Extra options for the storage backends supported by `pyiceberg`.
             For cloud storages, this may include configurations for authentication etc.
@@ -988,6 +993,54 @@ class LazyFrameRemote:
             target=target,
             mode=mode,
             catalog=catalog,
+            storage_options=storage_options,
+            optimizations=optimizations,
+        )
+
+    def sink_delta(
+        self,
+        target: str | Path | deltalake.DeltaTable,
+        *,
+        mode: DeltaWriteMode = "error",
+        storage_options: dict[str, str] | None = None,
+        optimizations: QueryOptFlags = DEFAULT_QUERY_OPT_FLAGS,
+    ) -> DirectQuery | ProxyQuery:
+        """Start executing the query and write the result to a Delta Lake table.
+
+        Parameters
+        ----------
+        target
+            URI of a table or a DeltaTable object.
+        mode : {'error', 'append', 'overwrite', 'ignore'}
+            How to handle existing data.
+
+            - If 'error', throw an error if the table already exists (default).
+            - If 'append', will add new data.
+            - If 'overwrite', will replace table with new data.
+            - If 'ignore', will not write anything if table already exists.
+        storage_options
+            Extra options for the storage backends supported by `deltalake`.
+            For cloud storages, this may include configurations for authentication etc.
+        optimizations
+            The optimization passes done during query optimization.
+
+            .. warning::
+                This functionality is considered **unstable**. It may be changed
+                at any point without it being considered a breaking change.
+
+        Notes
+        -----
+        The data must have the table's column types. Unlike `LazyFrame.sink_delta`,
+        this doesn't cast, e.g. Int64 data into an Int32 column raises an error;
+        cast the data first.
+
+        Tables that use Delta features this sink doesn't support, such as column
+        mapping, raise an error before anything is written.
+
+        """
+        return self._scaling_mode().sink_delta(
+            target=target,
+            mode=mode,
             storage_options=storage_options,
             optimizations=optimizations,
         )
@@ -1763,6 +1816,7 @@ class ExecuteRemote:
         mode: Literal["append", "overwrite"],
         catalog: pyiceberg.catalog.Catalog
         | polars.io.iceberg.IcebergCatalogConfig
+        | str
         | None = None,
         storage_options: dict[str, Any] | None = None,
         optimizations: QueryOptFlags = DEFAULT_QUERY_OPT_FLAGS,
@@ -1781,6 +1835,7 @@ class ExecuteRemote:
         catalog
             PyIceberg catalog to load the table from if the provided `target`
             was a table identifier.
+            A string is the name of a catalog connected to the workspace.
         storage_options
             Extra options for the storage backends supported by `pyiceberg`.
             For cloud storages, this may include configurations for authentication etc.
@@ -1797,6 +1852,50 @@ class ExecuteRemote:
         dst = IcebergDst(
             target, mode=mode, catalog=catalog, storage_options=storage_options
         )
+        return self._spawn(dst=dst, optimizations=optimizations)
+
+    def sink_delta(
+        self,
+        target: str | Path | deltalake.DeltaTable,
+        *,
+        mode: DeltaWriteMode = "error",
+        storage_options: dict[str, str] | None = None,
+        optimizations: QueryOptFlags = DEFAULT_QUERY_OPT_FLAGS,
+    ) -> DirectQuery | ProxyQuery:
+        """Start executing the query and write the result to a Delta Lake table.
+
+        Parameters
+        ----------
+        target
+            URI of a table or a DeltaTable object.
+        mode : {'error', 'append', 'overwrite', 'ignore'}
+            How to handle existing data.
+
+            - If 'error', throw an error if the table already exists (default).
+            - If 'append', will add new data.
+            - If 'overwrite', will replace table with new data.
+            - If 'ignore', will not write anything if table already exists.
+        storage_options
+            Extra options for the storage backends supported by `deltalake`.
+            For cloud storages, this may include configurations for authentication etc.
+        optimizations
+            The optimization passes done during query optimization.
+
+            .. warning::
+                This functionality is considered **unstable**. It may be changed
+                at any point without it being considered a breaking change.
+
+        Notes
+        -----
+        The data must have the table's column types. Unlike `LazyFrame.sink_delta`,
+        this doesn't cast, e.g. Int64 data into an Int32 column raises an error;
+        cast the data first.
+
+        Tables that use Delta features this sink doesn't support, such as column
+        mapping, raise an error before anything is written.
+
+        """
+        dst = DeltaDst(target, mode=mode, storage_options=storage_options)
         return self._spawn(dst=dst, optimizations=optimizations)
 
     def _stream(

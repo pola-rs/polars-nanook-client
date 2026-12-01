@@ -15,6 +15,7 @@ use crate::{DefaultSortDirection, EntityOrdering, csv_vec_opt};
 
 pub const MAX_CUSTOM_METRICS_PER_NODE: usize = 100;
 pub const MAX_CUSTOM_METRIC_KEY_CHARS: usize = 100;
+pub const MAX_HOST_INFO_FIELD_CHARS: usize = 64;
 
 #[cfg_attr(feature = "pyo3", pyclass(from_py_object, get_all, eq, eq_int))]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
@@ -26,6 +27,7 @@ pub enum QueryStatusCodeModel {
     Success,
     Failed,
     Canceled,
+    Canceling,
 }
 
 #[cfg_attr(feature = "pyo3", pyclass(from_py_object, get_all))]
@@ -149,7 +151,7 @@ pub enum QueryExecuteUntilModel {
     Execute,
 }
 
-#[cfg_attr(feature = "pyo3", pyclass(skip_from_py_object, get_all))]
+#[cfg_attr(feature = "pyo3", pyclass(get_all))]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
 pub struct QueryWithStatusAndResultModel {
@@ -272,7 +274,7 @@ pub struct QueryWithStateTimingModel {
 
 impl EntityOrdering for QueryWithStateTimingModel {
     fn order_fields() -> &'static [&'static str] {
-        &["latest_status_time", "request_time", "id"]
+        &["status_updated_at", "request_time", "id"]
     }
 
     fn default_ordering() -> Option<(&'static str, DefaultSortDirection)> {
@@ -285,7 +287,7 @@ impl EntityOrdering for QueryWithStateTimingModel {
 }
 
 #[cfg_attr(feature = "server", derive(JsonSchema))]
-#[cfg_attr(feature = "pyo3", pyclass(skip_from_py_object, get_all))]
+#[cfg_attr(feature = "pyo3", pyclass(get_all))]
 #[derive(Debug, Deserialize, Serialize)]
 pub struct QueryWithStateTimingAndResultModel {
     #[serde(flatten)]
@@ -293,6 +295,37 @@ pub struct QueryWithStateTimingAndResultModel {
     #[serde(flatten)]
     pub state_timing: QueryStateTimingModel,
     pub result: Option<ResultModel>,
+    /// The machine the query ran on, for local/OSS queries submitted through the
+    /// cloud-export observer.
+    pub host_info: Option<QueryHostModel>,
+}
+
+/// The machine a locally-executed query ran on. Every field is optional, as older clients
+/// report less of it.
+#[cfg_attr(feature = "pyo3", pyclass(from_py_object, get_all))]
+#[cfg_attr(feature = "server", derive(JsonSchema))]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct QueryHostModel {
+    pub client_version: Option<String>,
+    pub polars_version: Option<String>,
+    pub python_version: Option<String>,
+    pub os: Option<String>,
+    pub arch: Option<String>,
+    pub cpus: Option<u32>,
+    pub memory_bytes: Option<u64>,
+}
+
+impl From<QueryHostInfoModel> for QueryHostModel {
+    fn from(reported: QueryHostInfoModel) -> Self {
+        Self {
+            python_version: Some(reported.python_version),
+            os: Some(reported.os),
+            arch: Some(reported.arch),
+            cpus: reported.cpus,
+            memory_bytes: reported.memory_bytes,
+            ..Default::default()
+        }
+    }
 }
 
 impl Deref for QueryWithStateTimingAndResultModel {
@@ -380,6 +413,26 @@ pub struct QueryCustomMetricModel {
 pub struct QueryStartedArgs {
     #[cfg_attr(feature = "server", garde(skip))]
     pub timestamp: DateTime<Utc>,
+    #[serde(default)]
+    #[cfg_attr(feature = "server", garde(dive))]
+    pub host_info: Option<QueryHostInfoModel>,
+}
+
+/// The machine a locally-executed query runs on, as reported by the cloud-export observer.
+/// The client and polars versions are taken from the request headers instead.
+#[cfg_attr(feature = "server", derive(Validate, JsonSchema))]
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
+pub struct QueryHostInfoModel {
+    #[cfg_attr(feature = "server", garde(length(chars, max = MAX_HOST_INFO_FIELD_CHARS)))]
+    pub python_version: String,
+    #[cfg_attr(feature = "server", garde(length(chars, max = MAX_HOST_INFO_FIELD_CHARS)))]
+    pub os: String,
+    #[cfg_attr(feature = "server", garde(length(chars, max = MAX_HOST_INFO_FIELD_CHARS)))]
+    pub arch: String,
+    #[cfg_attr(feature = "server", garde(skip))]
+    pub cpus: Option<u32>,
+    #[cfg_attr(feature = "server", garde(skip))]
+    pub memory_bytes: Option<u64>,
 }
 
 #[cfg_attr(
