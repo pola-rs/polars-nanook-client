@@ -14,6 +14,7 @@ from polars_nanook.query.dst import (
     CallbackDst,
     ClientDst,
     CsvDst,
+    DeltaDst,
     IcebergDst,
     IpcDst,
     ParquetDst,
@@ -192,6 +193,17 @@ If you want to:
             storage_options=dst.storage_options,
         )
         lf = sink_state.attach_sink(lf)
+    elif isinstance(dst, DeltaDst):
+        from polars.io.delta._sink import DeltaSinkState
+
+        lf = DeltaSinkState.new(
+            dst.target,
+            mode=dst.mode,
+            storage_options=dst.storage_options,
+            # Workers authenticate with their own environment, so don't resolve
+            # (and ship) the client's credentials.
+            credential_provider=None,
+        ).attach_sink(lf)
     elif isinstance(dst, TmpDst):
         if hasattr(lf._ldf, "_node_name") and lf._ldf._node_name() == "SinkMultiple":
             # This is the `pl.collect_all(..., lazy=True)` branch.
@@ -222,13 +234,7 @@ If you want to:
         )
 
     try:
-        plan = prepare_cloud_plan(lf, optimizations=optimizations)
-
-        if isinstance(plan, tuple):
-            (plan, optimization_flags) = plan
-        else:
-            optimization_flags = None
-
+        plan, optimization_flags = prepare_cloud_plan(lf, optimizations=optimizations)
     except (ComputeError, InvalidOperationError) as exc:
         msg = f"invalid cloud plan: {exc}"
         raise ValueError(msg) from exc

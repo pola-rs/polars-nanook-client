@@ -21,6 +21,7 @@ pub const USER_NAME_ENV: &str = "NANOOK_USER_NAME";
 pub const SINGLE_NODE_ENV: &str = "NANOOK_SINGLE_NODE";
 pub const DEFAULT_WORKSPACE_ID_ENV: &str = "NANOOK_DEFAULT_WORKSPACE_ID";
 pub const DEFAULT_ORGANIZATION_ID_ENV: &str = "NANOOK_DEFAULT_ORGANIZATION_ID";
+pub const DEFAULT_PROVIDER_ENV: &str = "NANOOK_DEFAULT_PROVIDER";
 pub const ACCESS_TOKEN_PATH_ENV: &str = "NANOOK_CONFIG_DIR";
 pub static ACCESS_TOKEN_FILENAME: &str = "cloud_access_token";
 pub static REFRESH_TOKEN_FILENAME: &str = "cloud_refresh_token";

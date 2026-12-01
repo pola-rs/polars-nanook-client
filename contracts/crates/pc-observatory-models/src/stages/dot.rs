@@ -1,7 +1,7 @@
 use std::fmt::{self, Display, Write as _};
 
 use crate::Edge;
-use crate::fmt::display_trunc;
+use crate::fmt::{display_trunc, slice_len};
 use crate::ir::IRNodeInfo;
 use crate::ir::models::{AggKind, IRNodeProperties};
 use crate::stages::{StageEdge, StageGraphVisualizationData};
@@ -184,11 +184,13 @@ impl Display for NodeLabel<'_> {
                     write!(f, "SINK ({sink_type})")
                 },
                 P::SinkMultiple { .. } => f.write_str("SINK_MULTIPLE"),
-                P::Slice { offset, len } => write!(f, "SLICE[offset: {offset}, len: {len}]"),
+                P::Slice { offset, len } => {
+                    write!(f, "SLICE[offset: {offset}, len: {}]", slice_len(*len))
+                },
                 P::Sort {
                     slice: Some((offset, len, _)),
                     ..
-                } => write!(f, "TOP K[offset: {offset}, len: {len}]"),
+                } => write!(f, "TOP K[offset: {offset}, len: {}]", slice_len(*len)),
                 P::Sort {
                     maintain_order,
                     slice: None,

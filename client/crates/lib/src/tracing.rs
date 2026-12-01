@@ -9,43 +9,33 @@ mod imp {
     use client_core::constants::SERVICE_NAME as SERVICE;
     use opentelemetry::trace::TracerProvider as _;
     use opentelemetry::{KeyValue, global};
-    use opentelemetry_otlp::WithExportConfig as _;
     use opentelemetry_sdk::Resource;
     use opentelemetry_sdk::propagation::TraceContextPropagator;
     use opentelemetry_sdk::trace::SdkTracerProvider;
+    use opentelemetry_semantic_conventions::attribute::{EXCEPTION_MESSAGE, EXCEPTION_TYPE};
     use opentelemetry_semantic_conventions::resource::{SERVICE_NAME, SERVICE_VERSION};
+    use polars_telemetry::exporter::exporters;
     use pyo3::prelude::*;
+    use tracing_opentelemetry::OpenTelemetrySpanExt as _;
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
 
-    static PROVIDER: OnceLock<Result<SdkTracerProvider, String>> = OnceLock::new();
+    static PROVIDER: OnceLock<Option<SdkTracerProvider>> = OnceLock::new();
 
     const TRACER_NAME: &str = "polars-nanook-client";
-
-    const ENDPOINT_VAR: &str = "OTLP_ENDPOINT";
 
     const DEFAULT_FILTER: &str =
         "warn,polars_nanook=info,client_core=info,polars_backend_client=info";
 
     const FLUSH_TIMEOUT: Duration = Duration::from_secs(1);
 
-    fn install(endpoint: Option<String>) -> Result<(), String> {
-        match PROVIDER.get_or_init(|| build_provider(endpoint)) {
-            Ok(_) => Ok(()),
-            Err(e) => Err(e.clone()),
-        }
-    }
-
-    fn build_provider(endpoint: Option<String>) -> Result<SdkTracerProvider, String> {
+    fn build_provider() -> Option<SdkTracerProvider> {
         let _guard = RUNTIME.0.enter();
 
-        let mut builder = opentelemetry_otlp::SpanExporter::builder().with_tonic();
-        if let Some(endpoint) = endpoint {
-            builder = builder.with_endpoint(endpoint);
-        }
-        let exporter = builder
-            .build()
-            .map_err(|e| format!("build OTLP span exporter: {e}"))?;
+        let stderr = tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .finish();
+        let (spans, _) = tracing::subscriber::with_default(stderr, exporters);
 
         let mut resource = Resource::builder();
         if std::env::var_os("OTEL_SERVICE_NAME").is_none() {
@@ -56,7 +46,7 @@ mod imp {
 
         let provider = SdkTracerProvider::builder()
             .with_resource(resource.build())
-            .with_batch_exporter(exporter)
+            .with_batch_exporter(spans?)
             .build();
         let tracer = provider.tracer(TRACER_NAME);
 
@@ -65,38 +55,29 @@ mod imp {
         let filter = tracing_subscriber::EnvFilter::try_from_default_env()
             .unwrap_or_else(|_| DEFAULT_FILTER.into());
 
-        tracing_subscriber::registry()
+        if tracing_subscriber::registry()
             .with(filter)
             .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
             .with(tracing_opentelemetry::layer().with_tracer(tracer))
             .try_init()
-            .map_err(|_| "a tracing subscriber is already installed in this process".to_string())?;
+            .is_err()
+        {
+            eprintln!(
+                "polars_nanook: tracing disabled (a tracing subscriber is already installed in \
+                 this process)"
+            );
+            return None;
+        }
 
-        Ok(provider)
-    }
-
-    fn env_set(var: &str) -> bool {
-        std::env::var(var).is_ok_and(|v| !v.is_empty())
+        Some(provider)
     }
 
     pub fn init_from_env() {
-        let vars = [
-            ENDPOINT_VAR,
-            opentelemetry_otlp::OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
-            opentelemetry_otlp::OTEL_EXPORTER_OTLP_ENDPOINT,
-        ];
-        if !vars.into_iter().any(env_set) {
-            return;
-        }
-
-        let endpoint = std::env::var(ENDPOINT_VAR).ok().filter(|e| !e.is_empty());
-        if let Err(e) = install(endpoint) {
-            eprintln!("polars_nanook: tracing disabled ({e})");
-        }
+        PROVIDER.get_or_init(build_provider);
     }
 
     pub fn flush() -> Result<(), String> {
-        let Some(Ok(provider)) = PROVIDER.get() else {
+        let Some(Some(provider)) = PROVIDER.get() else {
             return Ok(());
         };
         let provider = provider.clone();
@@ -122,9 +103,6 @@ mod imp {
                 span: tracing::info_span!(
                     "client_operation",
                     "otel.name" = %name,
-                    "otel.status_code" = tracing::field::Empty,
-                    "error.type" = tracing::field::Empty,
-                    "exception.message" = tracing::field::Empty,
                 ),
                 entered: None,
             }
@@ -138,13 +116,18 @@ mod imp {
             if let Some(exception) = exception {
                 let kind = exception
                     .get_type()
-                    .name()
+                    .fully_qualified_name()
                     .map(|name| name.to_string())
                     .unwrap_or_else(|_| "Exception".to_string());
-                self.span.record("otel.status_code", "ERROR");
-                self.span.record("error.type", kind.as_str());
-                self.span
-                    .record("exception.message", tracing::field::display(&exception));
+                let message = exception.to_string();
+                polars_telemetry::record_error(&self.span, &kind, &message);
+                self.span.add_event(
+                    "exception",
+                    vec![
+                        KeyValue::new(EXCEPTION_TYPE, kind),
+                        KeyValue::new(EXCEPTION_MESSAGE, message),
+                    ],
+                );
             }
             self.entered.take();
             self.span = tracing::Span::none();
@@ -157,9 +140,16 @@ mod imp {
     use pyo3::prelude::*;
 
     pub fn init_from_env() {
-        if std::env::var_os("OTLP_ENDPOINT").is_some_and(|e| !e.is_empty()) {
+        let endpoints = [
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        ];
+        if let Some(var) = endpoints
+            .into_iter()
+            .find(|var| std::env::var_os(var).is_some_and(|e| !e.is_empty()))
+        {
             eprintln!(
-                "polars_nanook: OTLP_ENDPOINT is set but this build has tracing compiled out \
+                "polars_nanook: {var} is set but this build has tracing compiled out \
                  (rebuild with `--features otlp`)"
             );
         }

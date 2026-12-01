@@ -5,7 +5,7 @@ use std::sync::Arc;
 use clap::builder::{NonEmptyStringValueParser, TypedValueParser, ValueParser};
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use client_core::{AutoRefreshApiControlPlaneClient, Client, RUNTIME};
-use polars_axum_models::DBClusterModeModel;
+use polars_axum_models::{ComputeProviderModel, DBClusterModeModel};
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
@@ -227,6 +227,21 @@ fn parse_env_override() -> ValueParser {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum ComputeProvider {
+    Aws,
+    Serverless,
+}
+
+impl From<ComputeProvider> for ComputeProviderModel {
+    fn from(provider: ComputeProvider) -> Self {
+        match provider {
+            ComputeProvider::Aws => Self::Aws,
+            ComputeProvider::Serverless => Self::Serverless,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum ConnectionMode {
     Direct,
     Proxy,
@@ -266,6 +281,16 @@ enum ComputeCommands {
         cluster_size: u32,
         #[arg(short, long, value_parser = parse_env_override())]
         env_override: Vec<(String, String)>,
+        #[arg(
+            long,
+            help = "Where to provision the cluster [default: NANOOK_DEFAULT_PROVIDER, else the workspace's default provider]"
+        )]
+        provider: Option<ComputeProvider>,
+        #[arg(
+            long,
+            help = "Region to run serverless compute in, e.g. us-east-2 [default: the workspace's default region]"
+        )]
+        region: Option<String>,
         #[arg(long)]
         wait: bool,
         #[arg(
@@ -452,6 +477,8 @@ async fn async_main(args: Vec<String>) -> anyhow::Result<()> {
                 storage,
                 cluster_size,
                 env_override,
+                provider,
+                region,
                 wait,
                 connection_mode,
             } => {
@@ -465,6 +492,8 @@ async fn async_main(args: Vec<String>) -> anyhow::Result<()> {
                     storage,
                     cluster_size,
                     env_override.into_iter().collect(),
+                    provider.map(Into::into),
+                    region,
                     wait,
                     connection_mode.into(),
                 )

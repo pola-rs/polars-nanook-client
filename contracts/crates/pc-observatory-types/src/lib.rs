@@ -20,6 +20,7 @@ pub enum PhysicalNodeRanking {
     IoBytes,
 }
 
+pub mod attributes;
 pub mod observatory_target;
 
 #[derive(PartialEq, Clone, Copy, Debug, Eq, Hash, Serialize, Deserialize)]

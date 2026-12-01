@@ -122,20 +122,20 @@ pub enum PhysNodeProperties {
         include_boundaries: bool,
         closed_window: String,
         aggs: Vec<String>,
-        slice: Option<(u64, u64)>,
+        slice: Option<(u64, Option<usize>)>,
     },
     RollingGroupBy {
         index_column: String,
         period: String,
         offset: String,
         closed_window: String,
-        slice: Option<(u64, u64)>,
+        slice: Option<(u64, Option<usize>)>,
         aggs: Vec<String>,
     },
     SortedGroupBy {
         key: String,
         aggs: Vec<String>,
-        slice: Option<(u64, u64)>,
+        slice: Option<(u64, Option<usize>)>,
     },
     InMemoryMap {
         format_str: String,
@@ -158,7 +158,7 @@ pub enum PhysNodeProperties {
         /// [value, dtype_str]
         tolerance: Option<[String; 2]>,
         suffix: Option<String>,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
         coalesce: String,
         allow_eq: bool,
         check_sortedness: bool,
@@ -167,7 +167,7 @@ pub enum PhysNodeProperties {
         left_on: Vec<String>,
         right_on: Vec<String>,
         suffix: Option<String>,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
         coalesce: String,
         descending: bool,
     },
@@ -208,7 +208,7 @@ pub enum PhysNodeProperties {
         maintain_order: String,
         validation: String,
         suffix: Option<String>,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
     },
     InMemoryAsOfJoin {
         #[serde(deserialize_with = "string_or_vec")]
@@ -221,7 +221,7 @@ pub enum PhysNodeProperties {
         /// [value, dtype_str]
         tolerance: Option<[String; 2]>,
         suffix: Option<String>,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
         coalesce: String,
         allow_eq: bool,
         check_sortedness: bool,
@@ -231,7 +231,7 @@ pub enum PhysNodeProperties {
         right_on: Vec<String>,
         inequality_operators: Vec<String>,
         suffix: Option<String>,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
     },
     Map,
     MultiScan {
@@ -301,7 +301,7 @@ pub enum PhysNodeProperties {
     },
     Sort {
         sort_columns: Vec<SortColumn>,
-        slice: Option<(i64, usize)>,
+        slice: Option<(i64, Option<usize>)>,
         multithreaded: bool,
         maintain_order: bool,
         limit: Option<u64>,
@@ -314,7 +314,7 @@ pub enum PhysNodeProperties {
     },
     Slice {
         offset: i64,
-        length: usize,
+        length: Option<usize>,
     },
     TopK {
         by_exprs: Vec<String>,

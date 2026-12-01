@@ -7,8 +7,8 @@ use client_core::{
 use comfy_table::Table;
 use comfy_table::presets::NOTHING;
 use polars_axum_models::{
-    ComputeModel, ComputeStatusModel, DBClusterModeModel, GetClusterFilterArgs, InstanceSpecsModel,
-    StartComputeClusterArgs, WorkspaceModel,
+    ComputeModel, ComputeProviderModel, ComputeStatusModel, DBClusterModeModel,
+    GetClusterFilterArgs, InstanceSpecsModel, StartComputeClusterArgs, WorkspaceModel,
 };
 use uuid::Uuid;
 
@@ -154,6 +154,8 @@ pub async fn start_compute_cluster(
     storage: Option<u32>,
     cluster_size: u32,
     env_vars: HashMap<String, String>,
+    provider: Option<ComputeProviderModel>,
+    region: Option<String>,
     wait: bool,
     mode: DBClusterModeModel,
 ) -> ApiResult<()> {
@@ -167,17 +169,17 @@ pub async fn start_compute_cluster(
         None,
         instance_type,
         storage,
-        None,
-        None,
-        None,
         Some(cluster_size),
+        provider,
+        region,
     )
     .await?;
 
+    let provider = specs.provider;
+    let region = specs.region;
     let specs = if let Some(instance_type) = &specs.instance_type {
         InstanceSpecsModel::InstanceType {
             standard: instance_type.clone(),
-            big: None,
         }
     } else if let Some(cpus) = specs.cpus
         && let Some(ram_gb) = specs.memory
@@ -186,7 +188,6 @@ pub async fn start_compute_cluster(
             cpus,
             ram_gb,
             cpu_architectures: specs.cpu_architectures.into_iter().flatten().collect(),
-            multiplier: specs.big_instance_multiplier,
         }
     } else {
         unreachable!("resolve_compute_context_specs should check at least one of the fields is set")
@@ -200,7 +201,6 @@ pub async fn start_compute_cluster(
             StartComputeClusterArgs {
                 instance: specs,
                 storage,
-                big_instance_storage: None,
                 cluster_size,
                 mode,
                 python_version,
@@ -209,7 +209,8 @@ pub async fn start_compute_cluster(
                 log_level: None,
                 idle_timeout_mins: None,
                 requirements_txt: None,
-                provider: None,
+                provider,
+                region,
                 settings: None,
                 env_vars,
             },

@@ -49,7 +49,7 @@ def login() -> None:
     and grant Polars Nanook the needed access rights.
 
     For machine access to Polars Nanook, you must set up service accounts.
-    See: https://docs.pola.rs/polars-cloud/explain/service-accounts/
+    See: https://docs.nanook.pola.rs/account/workspace/service-accounts/
 
     See Also
     --------

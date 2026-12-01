@@ -9,6 +9,7 @@ use crate::CTRL_PLN_CLIENT_GLOBAL;
 use crate::entry::EnterRustExt;
 
 pub mod aws;
+pub mod catalog;
 pub mod compute;
 pub mod config;
 pub mod on_prem;

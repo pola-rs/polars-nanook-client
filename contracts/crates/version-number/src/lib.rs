@@ -24,6 +24,10 @@ impl PreReleaseKind {
     }
 }
 
+pub const fn version(major: u32, minor: u32, patch: u32) -> VersionNumber {
+    VersionNumber::new(major, minor, patch)
+}
+
 /// A pre-release marker such as `b1` or `rc2`.
 ///
 /// Pre-releases of the same kind order by number; across kinds a beta comes before a release
@@ -84,7 +88,7 @@ impl PartialOrd for VersionNumber {
 }
 
 impl VersionNumber {
-    pub const fn new(major: u32, minor: u32, patch: u32) -> Self {
+    const fn new(major: u32, minor: u32, patch: u32) -> Self {
         Self {
             major,
             minor,
@@ -213,8 +217,8 @@ impl TryFrom<String> for VersionNumber {
 }
 
 impl VersionNumber {
-    pub const MAX: Self = VersionNumber::new(u32::MAX, u32::MAX, u32::MAX);
-    pub const MIN: Self = VersionNumber::new(u32::MIN, u32::MIN, u32::MIN);
+    pub const MAX: Self = version(u32::MAX, u32::MAX, u32::MAX);
+    pub const MIN: Self = version(u32::MIN, u32::MIN, u32::MIN);
 }
 
 impl Display for PreRelease {
@@ -245,14 +249,14 @@ mod tests {
 
     #[test]
     fn test_parse_version_number() {
-        check("1.2.0", VersionNumber::new(1, 2, 0));
+        check("1.2.0", version(1, 2, 0));
         assert!(VersionNumber::from_str("1.2").is_err());
         assert!(VersionNumber::from_str("1.2b2").is_err());
 
-        check("1.2.0a1", VersionNumber::new(1, 2, 0).with_alpha(1));
-        check("1.2.0b1", VersionNumber::new(1, 2, 0).with_beta(1));
-        check("2.0.0rc1", VersionNumber::new(2, 0, 0).with_rc(1));
-        check("2.0.0rc12", VersionNumber::new(2, 0, 0).with_rc(12));
+        check("1.2.0a1", version(1, 2, 0).with_alpha(1));
+        check("1.2.0b1", version(1, 2, 0).with_beta(1));
+        check("2.0.0rc1", version(2, 0, 0).with_rc(1));
+        check("2.0.0rc12", version(2, 0, 0).with_rc(12));
         assert!(VersionNumber::from_str("1.2b").is_err());
         assert!(VersionNumber::from_str("1.2bp").is_err());
         assert!(VersionNumber::from_str("1.2.0rc").is_err());
@@ -272,16 +276,16 @@ mod tests {
 
     #[test]
     fn test_version_cmp() {
-        assert!(VersionNumber::new(1, 2, 0) > VersionNumber::new(1, 1, 8));
-        assert!(VersionNumber::new(1, 1, 0) < VersionNumber::new(1, 1, 8));
-        assert!(VersionNumber::new(1, 2, 0) > VersionNumber::new(1, 2, 0).with_beta(1));
-        assert!(VersionNumber::new(1, 3, 0) > VersionNumber::new(1, 2, 0).with_beta(1));
-        assert!(VersionNumber::new(1, 1, 0) < VersionNumber::new(1, 2, 0).with_beta(1));
+        assert!(version(1, 2, 0) > version(1, 1, 8));
+        assert!(version(1, 1, 0) < version(1, 1, 8));
+        assert!(version(1, 2, 0) > version(1, 2, 0).with_beta(1));
+        assert!(version(1, 3, 0) > version(1, 2, 0).with_beta(1));
+        assert!(version(1, 1, 0) < version(1, 2, 0).with_beta(1));
 
         // Within a version: beta < rc < final release
-        assert!(VersionNumber::new(2, 0, 0).with_beta(9) < VersionNumber::new(2, 0, 0).with_rc(1));
-        assert!(VersionNumber::new(2, 0, 0).with_rc(1) < VersionNumber::new(2, 0, 0).with_rc(2));
-        assert!(VersionNumber::new(2, 0, 0).with_rc(9) < VersionNumber::new(2, 0, 0));
-        assert!(VersionNumber::new(1, 99, 0) < VersionNumber::new(2, 0, 0).with_rc(1));
+        assert!(version(2, 0, 0).with_beta(9) < version(2, 0, 0).with_rc(1));
+        assert!(version(2, 0, 0).with_rc(1) < version(2, 0, 0).with_rc(2));
+        assert!(version(2, 0, 0).with_rc(9) < version(2, 0, 0));
+        assert!(version(1, 99, 0) < version(2, 0, 0).with_rc(1));
     }
 }

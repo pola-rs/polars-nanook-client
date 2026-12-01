@@ -17,7 +17,6 @@ pub fn workspace(name: &str, organization_id: Uuid) -> WorkspaceModel {
         deployment: WorkspaceDeploymentModel::Aws,
         creator_id: Uuid::now_v7(),
         status: WorkspaceStateModel::Active,
-        idle_timeout_mins: 10,
         created_at: DateTime::<Utc>::default(),
         updated_at: DateTime::<Utc>::default(),
         deleted_at: None,

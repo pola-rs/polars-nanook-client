@@ -11,12 +11,15 @@ import warnings
 from polars_nanook import exceptions
 from polars_nanook._version import __version__
 from polars_nanook.auth import authenticate, login
+from polars_nanook.catalog import CatalogResolver
 from polars_nanook.config import Config
 from polars_nanook.context import (
     ClientContext,
     ClusterContext,
+    ClusterInfo,
     ComputeContext,
     ComputeContextStatus,
+    ComputeVersions,
     set_compute_context,
     show_versions,
 )
@@ -34,8 +37,10 @@ from polars_nanook.polars_nanook import (
 )
 from polars_nanook.query import (
     CsvDst,
+    DeltaQueryResult,
     DirectQuery,
     ExecuteRemote,
+    IcebergQueryResult,
     IpcDst,
     LazyFrameRemote,
     ParquetDst,
@@ -60,15 +65,20 @@ from polars_nanook.workspace import (
 )
 
 __all__ = [
+    "CatalogResolver",
     "ClientContext",
     "ClientOptions",
     "ClusterContext",
+    "ClusterInfo",
     "ComputeContext",
     "ComputeContextStatus",
+    "ComputeVersions",
     "Config",
     "CsvDst",
+    "DeltaQueryResult",
     "DirectQuery",
     "ExecuteRemote",
+    "IcebergQueryResult",
     "IpcDst",
     "LazyFrameRemote",
     "LogLevelModel",

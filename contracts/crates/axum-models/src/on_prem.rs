@@ -47,7 +47,7 @@ pub struct RegisterComputeClusterArgs {
     pub compute_plane_version: semver::Version,
     #[cfg_attr(feature = "server", garde(skip))]
     pub cluster_id: String,
-    /// Missing for binaries that predate it, which count as `BareMetal`.
+    /// Infrastructure the compute runs on.
     #[cfg_attr(feature = "server", garde(skip))]
     pub deployment: Option<OnPremDeploymentModel>,
 }

@@ -25,6 +25,9 @@ class QueryStatus(Enum):
     CANCELED = 5
     """Query was cancelled by user."""
 
+    CANCELING = 6
+    """Cancel was requested, the query is still being stopped."""
+
     def is_done(self) -> bool:
         """Whether the query is done. Can be successfully or unsuccessfully."""
         return self in [
@@ -47,6 +50,8 @@ class QueryStatus(Enum):
             return cls.FAILED
         elif model == QueryStatusCodeModel.Canceled:
             return cls.CANCELED
+        elif model == QueryStatusCodeModel.Canceling:
+            return cls.CANCELING
         else:
             msg = f"Unknown query status {model}"
             raise RuntimeError(msg)

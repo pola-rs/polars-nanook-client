@@ -1,8 +1,7 @@
 use std::fmt;
-use std::str::FromStr;
 
+use prost::Message;
 pub use prost::bytes::Bytes;
-use prost::{DecodeError, Message};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -29,12 +28,14 @@ impl From<User> for common::User {
     }
 }
 
-impl From<common::User> for User {
-    fn from(value: common::User) -> Self {
-        Self {
-            id: Uuid::from_str(&value.id).unwrap(),
+impl TryFrom<common::User> for User {
+    type Error = tonic::Status;
+
+    fn try_from(value: common::User) -> Result<Self, Self::Error> {
+        Ok(Self {
+            id: crate::parse_field(&value.id, "user.id")?,
             name: value.name,
-        }
+        })
     }
 }
 
@@ -49,12 +50,10 @@ impl QueryInfo {
         common::QueryInfo::from(self).encode_to_vec().into()
     }
 
-    pub fn decode(bytes: Bytes) -> Self {
-        common::QueryInfo::decode(bytes).unwrap().into()
-    }
-
-    pub fn try_decode(bytes: Bytes) -> Result<Self, DecodeError> {
-        common::QueryInfo::decode(bytes).map(|info| info.into())
+    pub fn try_decode(bytes: Bytes) -> Result<Self, tonic::Status> {
+        common::QueryInfo::decode(bytes)
+            .map(Into::into)
+            .map_err(|_| tonic::Status::invalid_argument("invalid query_info"))
     }
 }
 
@@ -133,6 +132,42 @@ pub struct QueryOutput {
     // The file type might be unknown if the server uses a different proto
     // definition than the client
     pub file_type: Option<FileType>,
+    /// Set when the query wrote to a Delta or Iceberg table. `sink_dst` then
+    /// names the table instead of the files.
+    pub table_version: Option<TableVersion>,
+}
+
+/// The table version that a sink created by committing its files.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum TableVersion {
+    /// `version` is `None` when the commit created no version, e.g. with mode
+    /// "ignore" on a table that exists.
+    Delta { version: Option<i64> },
+    /// `snapshot_id` is `None` when the commit created no snapshot.
+    Iceberg { snapshot_id: Option<i64> },
+}
+
+impl From<common::TableVersion> for Option<TableVersion> {
+    fn from(value: common::TableVersion) -> Self {
+        use common::table_version::{Delta, Format, Iceberg};
+        Some(match value.format? {
+            Format::Delta(Delta { version }) => TableVersion::Delta { version },
+            Format::Iceberg(Iceberg { snapshot_id }) => TableVersion::Iceberg { snapshot_id },
+        })
+    }
+}
+
+impl From<TableVersion> for common::TableVersion {
+    fn from(value: TableVersion) -> Self {
+        use common::table_version::{Delta, Format, Iceberg};
+        let format = match value {
+            TableVersion::Delta { version } => Format::Delta(Delta { version }),
+            TableVersion::Iceberg { snapshot_id } => Format::Iceberg(Iceberg { snapshot_id }),
+        };
+        Self {
+            format: Some(format),
+        }
+    }
 }
 
 impl fmt::Debug for QueryResult {
@@ -155,6 +190,7 @@ impl From<common::QueryOutput> for QueryOutput {
                 .map(|dst| dst.destination)
                 .collect(),
             n_rows_result: value.n_rows_result,
+            table_version: value.table_version.and_then(Into::into),
         }
     }
 }
@@ -169,6 +205,7 @@ impl From<QueryOutput> for common::QueryOutput {
                 .map(|destination| common::Destination { destination })
                 .collect(),
             n_rows_result: value.n_rows_result,
+            table_version: value.table_version.map(Into::into),
         }
     }
 }

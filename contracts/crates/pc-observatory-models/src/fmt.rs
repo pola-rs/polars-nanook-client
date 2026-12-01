@@ -167,6 +167,11 @@ impl<T: Display, I: Iterator<Item = T>> Display for IterAsSlice<I> {
     }
 }
 
+/// Returns the display form of a slice length, `∞` when it is unbounded (as in Polars).
+pub(crate) fn slice_len(len: Option<usize>) -> String {
+    len.map_or_else(|| "∞".to_owned(), |len| len.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use std::fmt::Write;

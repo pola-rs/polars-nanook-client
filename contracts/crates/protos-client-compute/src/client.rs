@@ -6,7 +6,10 @@ use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
 use prost::Message;
 use prost_types::FieldMask;
-use protos_common::{ComputeVersions, QueryIdentifier, QueryResult, map_methods};
+use protos_common::{
+    ComputeVersions, QueryIdentifier, QueryResult, TryMapRequest, map_methods, parse_field,
+    required,
+};
 use serde::{Deserialize, Serialize};
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
@@ -61,6 +64,11 @@ pub trait ClientService {
         request: Request<GetQueryPlansRequest>,
     ) -> Result<Response<ClientQueryPlans>, Self::Error>;
 
+    async fn get_cluster_info(
+        &self,
+        request: Request<GetClusterInfoRequest>,
+    ) -> Result<Response<ClusterInfo>, Self::Error>;
+
     async fn get_compute_versions(
         &self,
         request: Request<GetComputeVersionsRequest>,
@@ -79,6 +87,7 @@ where
         get_query_plans(proto::GetQueryPlansRequest)->proto::GetQueryPlansResponse;
         cancel_query(proto::CancelQueryRequest)->proto::CancelQueryResponse;
         delete_query_result(proto::DeleteQueryResultRequest)->proto::DeleteQueryResultResponse;
+        get_cluster_info(proto::GetClusterInfoRequest)->proto::GetClusterInfoResponse;
         get_compute_versions(proto::GetComputeVersionsRequest)->proto::GetComputeVersionsResponse;
     }
 
@@ -101,7 +110,7 @@ where
         Self: 'async_trait,
     {
         Box::pin(async move {
-            self.get_query_status(request.map(Into::into))
+            self.get_query_status(request.try_map::<QueryIdentifier>()?)
                 .await
                 .map_err(Into::into)
                 .map(|r| r.map(|s| futures_util::TryStreamExt::map_ok(s, Into::into).boxed()))
@@ -117,9 +126,13 @@ impl From<QueryIdentifier> for proto::SubmitQueryResponse {
     }
 }
 
-impl From<proto::SubmitQueryResponse> for QueryIdentifier {
-    fn from(proto::SubmitQueryResponse { query_id }: proto::SubmitQueryResponse) -> Self {
-        query_id.unwrap().into()
+impl TryFrom<proto::SubmitQueryResponse> for QueryIdentifier {
+    type Error = Status;
+
+    fn try_from(
+        proto::SubmitQueryResponse { query_id }: proto::SubmitQueryResponse,
+    ) -> Result<Self, Self::Error> {
+        query_id.try_into()
     }
 }
 
@@ -151,13 +164,15 @@ pub mod server {
 
     use super::*;
 
-    impl From<proto::SubmitQueryRequest> for SubmitQueryRequest {
-        fn from(value: proto::SubmitQueryRequest) -> Self {
-            Self {
-                query_settings: value.settings.unwrap().into(),
+    impl TryFrom<proto::SubmitQueryRequest> for SubmitQueryRequest {
+        type Error = Status;
+
+        fn try_from(value: proto::SubmitQueryRequest) -> Result<Self, Self::Error> {
+            Ok(Self {
+                query_settings: required(value.settings, "settings")?.try_into()?,
                 plan: value.plan,
                 query_info: value.query_info,
-            }
+            })
         }
     }
 
@@ -189,14 +204,16 @@ impl From<QuerySettings> for proto::QuerySettings {
     }
 }
 
-impl From<proto::QuerySettings> for QuerySettings {
-    fn from(value: proto::QuerySettings) -> Self {
+impl TryFrom<proto::QuerySettings> for QuerySettings {
+    type Error = Status;
+
+    fn try_from(value: proto::QuerySettings) -> Result<Self, Self::Error> {
         let execute_until = value.execute_until().into();
-        Self {
+        Ok(Self {
             engine: value.engine().into(),
             preferred_graph_format: value.preferred_graph_format().into(),
             n_retries: value.n_retries,
-            query_type: value.query_type.unwrap().into(),
+            query_type: required(value.query_type, "settings.query_type")?.into(),
             optimization_flags: value.optimization_flags,
             n_workers: value.n_workers.map(|v| match v {
                 proto::NWorkersOneOf::SingleNumber(n) => NumWorkers {
@@ -211,7 +228,7 @@ impl From<proto::QuerySettings> for QuerySettings {
             sink_options: value.sink_options,
             priority: value.priority,
             execute_until,
-        }
+        })
     }
 }
 
@@ -537,8 +554,10 @@ impl QuerySettings {
         proto::QuerySettings::from(self).encode_to_vec().into()
     }
 
-    pub fn decode(bytes: Bytes) -> Self {
-        proto::QuerySettings::decode(bytes).unwrap().into()
+    pub fn try_decode(bytes: Bytes) -> Result<Self, Status> {
+        proto::QuerySettings::decode(bytes)
+            .map_err(|_| Status::invalid_argument("invalid settings"))?
+            .try_into()
     }
 }
 
@@ -550,9 +569,13 @@ impl From<QueryIdentifier> for proto::CancelQueryRequest {
     }
 }
 
-impl From<proto::CancelQueryRequest> for QueryIdentifier {
-    fn from(proto::CancelQueryRequest { query_id }: proto::CancelQueryRequest) -> Self {
-        query_id.unwrap().into()
+impl TryFrom<proto::CancelQueryRequest> for QueryIdentifier {
+    type Error = Status;
+
+    fn try_from(
+        proto::CancelQueryRequest { query_id }: proto::CancelQueryRequest,
+    ) -> Result<Self, Self::Error> {
+        query_id.try_into()
     }
 }
 
@@ -574,9 +597,13 @@ impl From<QueryIdentifier> for proto::DeleteQueryResultRequest {
     }
 }
 
-impl From<proto::DeleteQueryResultRequest> for QueryIdentifier {
-    fn from(proto::DeleteQueryResultRequest { query_id }: proto::DeleteQueryResultRequest) -> Self {
-        query_id.unwrap().into()
+impl TryFrom<proto::DeleteQueryResultRequest> for QueryIdentifier {
+    type Error = Status;
+
+    fn try_from(
+        proto::DeleteQueryResultRequest { query_id }: proto::DeleteQueryResultRequest,
+    ) -> Result<Self, Self::Error> {
+        query_id.try_into()
     }
 }
 
@@ -590,9 +617,13 @@ impl From<proto::DeleteQueryResultResponse> for () {
     fn from(proto::DeleteQueryResultResponse {}: proto::DeleteQueryResultResponse) -> Self {}
 }
 
-impl From<proto::GetQueryStatusRequest> for QueryIdentifier {
-    fn from(proto::GetQueryStatusRequest { query_id }: proto::GetQueryStatusRequest) -> Self {
-        query_id.unwrap().into()
+impl TryFrom<proto::GetQueryStatusRequest> for QueryIdentifier {
+    type Error = Status;
+
+    fn try_from(
+        proto::GetQueryStatusRequest { query_id }: proto::GetQueryStatusRequest,
+    ) -> Result<Self, Self::Error> {
+        query_id.try_into()
     }
 }
 
@@ -639,13 +670,15 @@ pub struct ComputeQueryInfo {
     pub execute_until: ExecuteUntil,
 }
 
-impl From<proto::GetQueryResultResponse> for GetQueryResultResponse {
-    fn from(value: proto::GetQueryResultResponse) -> Self {
-        Self {
+impl TryFrom<proto::GetQueryResultResponse> for GetQueryResultResponse {
+    type Error = Status;
+
+    fn try_from(value: proto::GetQueryResultResponse) -> Result<Self, Self::Error> {
+        Ok(Self {
             status: value.query_status(),
-            result: value.query_result.unwrap().into(),
-            compute_info: value.compute_info.unwrap().into(),
-        }
+            result: required(value.query_result, "query_result")?.into(),
+            compute_info: required(value.compute_info, "compute_info")?.into(),
+        })
     }
 }
 
@@ -706,9 +739,13 @@ impl From<ComputeQueryInfo> for proto::ComputeQueryInfo {
     }
 }
 
-impl From<proto::GetQueryResultRequest> for QueryIdentifier {
-    fn from(proto::GetQueryResultRequest { query_id }: proto::GetQueryResultRequest) -> Self {
-        query_id.unwrap().into()
+impl TryFrom<proto::GetQueryResultRequest> for QueryIdentifier {
+    type Error = Status;
+
+    fn try_from(
+        proto::GetQueryResultRequest { query_id }: proto::GetQueryResultRequest,
+    ) -> Result<Self, Self::Error> {
+        query_id.try_into()
     }
 }
 
@@ -780,7 +817,7 @@ impl TryFrom<proto::GetQueryPlansRequest> for GetQueryPlansRequest {
         proto::GetQueryPlansRequest { query_id, fields }: proto::GetQueryPlansRequest,
     ) -> Result<Self, Self::Error> {
         Ok(GetQueryPlansRequest {
-            query_id: query_id.unwrap().into(),
+            query_id: query_id.try_into()?,
             plan_selection: fields.map(TryInto::try_into).transpose()?,
         })
     }
@@ -808,13 +845,22 @@ impl From<ClientQueryPlans> for proto::GetQueryPlansResponse {
 }
 
 #[derive(Debug)]
-pub struct GetComputeVersionsRequest {}
+pub struct GetClusterInfoRequest {}
 
-impl From<GetComputeVersionsRequest> for proto::GetComputeVersionsRequest {
-    fn from(GetComputeVersionsRequest {}: GetComputeVersionsRequest) -> Self {
+impl From<GetClusterInfoRequest> for proto::GetClusterInfoRequest {
+    fn from(GetClusterInfoRequest {}: GetClusterInfoRequest) -> Self {
         Self {}
     }
 }
+
+impl From<proto::GetClusterInfoRequest> for GetClusterInfoRequest {
+    fn from(proto::GetClusterInfoRequest {}: proto::GetClusterInfoRequest) -> Self {
+        GetClusterInfoRequest {}
+    }
+}
+
+#[derive(Debug)]
+pub struct GetComputeVersionsRequest {}
 
 impl From<proto::GetComputeVersionsRequest> for GetComputeVersionsRequest {
     fn from(proto::GetComputeVersionsRequest {}: proto::GetComputeVersionsRequest) -> Self {
@@ -822,18 +868,69 @@ impl From<proto::GetComputeVersionsRequest> for GetComputeVersionsRequest {
     }
 }
 
-impl From<proto::GetComputeVersionsResponse> for ComputeVersions {
-    fn from(
-        proto::GetComputeVersionsResponse { versions }: proto::GetComputeVersionsResponse,
-    ) -> Self {
-        versions.unwrap()
+impl From<ComputeVersions> for proto::GetComputeVersionsResponse {
+    fn from(versions: ComputeVersions) -> Self {
+        Self {
+            versions: Some(versions),
+        }
     }
 }
 
-impl From<ComputeVersions> for proto::GetComputeVersionsResponse {
-    fn from(value: ComputeVersions) -> Self {
+#[derive(Debug, Clone)]
+pub struct ClusterInfo {
+    pub versions: ComputeVersions,
+    pub anonymous_result_location: Option<String>,
+    pub allow_local_sinks: bool,
+    pub allow_local_scans: bool,
+    pub max_workers_per_query: Option<u32>,
+    pub default_workers_per_query: Option<u32>,
+}
+
+impl TryFrom<proto::GetClusterInfoResponse> for ClusterInfo {
+    type Error = Status;
+
+    fn try_from(
+        proto::GetClusterInfoResponse { cluster_info }: proto::GetClusterInfoResponse,
+    ) -> Result<Self, Self::Error> {
+        let proto::ClusterInfo {
+            versions,
+            anonymous_result_location,
+            allow_local_sinks,
+            allow_local_scans,
+            max_workers_per_query,
+            default_workers_per_query,
+        } = required(cluster_info, "cluster_info")?;
+        Ok(Self {
+            versions: required(versions, "cluster_info.versions")?,
+            anonymous_result_location,
+            allow_local_sinks,
+            allow_local_scans,
+            max_workers_per_query,
+            default_workers_per_query,
+        })
+    }
+}
+
+impl From<ClusterInfo> for proto::GetClusterInfoResponse {
+    fn from(
+        ClusterInfo {
+            versions,
+            anonymous_result_location,
+            allow_local_sinks,
+            allow_local_scans,
+            max_workers_per_query,
+            default_workers_per_query,
+        }: ClusterInfo,
+    ) -> Self {
         Self {
-            versions: Some(value),
+            cluster_info: Some(proto::ClusterInfo {
+                versions: Some(versions),
+                anonymous_result_location,
+                allow_local_sinks,
+                allow_local_scans,
+                max_workers_per_query,
+                default_workers_per_query,
+            }),
         }
     }
 }
@@ -859,21 +956,22 @@ impl From<LineageContext> for protos_common::LineageContext {
     }
 }
 
-impl From<protos_common::LineageContext> for LineageContext {
-    fn from(value: protos_common::LineageContext) -> Self {
+impl TryFrom<protos_common::LineageContext> for LineageContext {
+    type Error = Status;
+
+    fn try_from(value: protos_common::LineageContext) -> Result<Self, Self::Error> {
         let parent_run_id = value
             .parent_run_id
             .as_deref()
-            .map(Uuid::parse_str)
-            .transpose()
-            .expect("Invalid parent_run_id");
+            .map(|id| parse_field(id, "lineage_context.parent_run_id"))
+            .transpose()?;
 
-        Self {
+        Ok(Self {
             job_namespace: value.job_namespace,
             job_name: value.job_name,
             parent_run_id,
             parent_job_namespace: value.parent_job_namespace,
             parent_job_name: value.parent_job_name,
-        }
+        })
     }
 }

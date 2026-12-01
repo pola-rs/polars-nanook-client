@@ -24,12 +24,12 @@ use polars_axum_models::{
     ComputeStatusModel, DBCPUArchitectureModel, DBClusterModeModel, DeleteWorkspaceModel,
     FileTypeModel, LogLevelModel, ManifestModel, OrganizationModel, OrganizationPlanModel,
     OrganizationSubscriptionStateModel, OrganizationTierModel, QueryEngineModel,
-    QueryExecuteUntilModel, QueryModel, QueryStateTimingModel, QueryStatusCodeModel,
-    QueryTypeModel, QueryWithStateTimingAndResultModel, ResultModel, StatusModel, TerminationModel,
-    TerminationReasonModel, UserModel, WorkspaceAPITokenModel, WorkspaceApiTokenWithNameModel,
-    WorkspaceAwsConnectionModel, WorkspaceAwsStackModel, WorkspaceClusterDefaultsModel,
-    WorkspaceDeploymentModel, WorkspaceModel, WorkspaceSetupUrlModel, WorkspaceStateModel,
-    WorkspaceWithUrlModel,
+    QueryExecuteUntilModel, QueryHostModel, QueryModel, QueryStateTimingModel,
+    QueryStatusCodeModel, QueryTypeModel, QueryWithStateTimingAndResultModel, ResultModel,
+    StatusModel, TerminationModel, TerminationReasonModel, UserModel, WorkspaceAPITokenModel,
+    WorkspaceApiTokenWithNameModel, WorkspaceAwsConnectionModel, WorkspaceAwsStackModel,
+    WorkspaceClusterDefaultsModel, WorkspaceDeploymentModel, WorkspaceModel,
+    WorkspaceSetupUrlModel, WorkspaceStateModel, WorkspaceWithUrlModel,
 };
 use pyo3::exceptions::PySystemExit;
 use pyo3::prelude::*;
@@ -39,7 +39,9 @@ use crate::cloud_export::{QueryCloudObserver, QueryMetricPoller};
 use crate::flight::FlightResult;
 use crate::query_scheduler::*;
 use crate::query_settings::{PyLineageContext, PyNumWorkers, PyQuerySettings};
-use crate::serde_types::{QueryDetailPy, QueryInfoPy, QueryPlanTimingPy, StageStatsPy};
+use crate::serde_types::{
+    QueryDetailPy, QueryInfoPy, QueryPlanTimingPy, StageStatsPy, TableVersionPy,
+};
 use crate::tracing::{TraceSpan, flush_traces, init_from_env};
 use crate::wrapped_client::WrappedAPIClient;
 use crate::wrapped_client::workspace::DefaultComputeSpecs;
@@ -75,6 +77,7 @@ fn polars_nanook(py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<ComputeModel>()?;
     m.add_class::<ComputeProviderModel>()?;
     m.add_class::<ComputeStatusModel>()?;
+    m.add_class::<ClusterInfoPy>()?;
     m.add_class::<ComputeVersionsPy>()?;
     m.add_class::<DBCPUArchitectureModel>()?;
     m.add_class::<DBClusterModeModel>()?;
@@ -98,7 +101,9 @@ fn polars_nanook(py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<QueryDetailPy>()?;
     m.add_class::<QueryEngineModel>()?;
     m.add_class::<QueryExecuteUntilModel>()?;
+    m.add_class::<QueryHostModel>()?;
     m.add_class::<QueryInfoPy>()?;
+    m.add_class::<TableVersionPy>()?;
     m.add_class::<QueryMetricPoller>()?;
     m.add_class::<QueryModel>()?;
     m.add_class::<QueryPlanTimingPy>()?;

@@ -605,7 +605,7 @@ def spawn(
         if isinstance(context, ComputeContext):
             msg = f"View your query metrics on: https://{FRONTEND_DOMAIN}/portal/{context.workspace.id}/{context._compute_id}/queries/{q_id}"
             logger.debug(msg)
-        return DirectQuery(q_id, client, context)
+        return DirectQuery(q_id, client, context, dst)
     # Check if we are using the cloud compute context
     elif isinstance(context, ComputeContext):
         assert context._compute_id is not None
@@ -614,7 +614,7 @@ def spawn(
         )
         msg = f"View your query metrics on: https://{FRONTEND_DOMAIN}/portal/{context.workspace.id}/{context._compute_id}/queries/{q_id}"
         logger.debug(msg)
-        return ProxyQuery(q_id, workspace_id=context.workspace.id)
+        return ProxyQuery(q_id, workspace_id=context.workspace.id, dst=dst)
     else:
         msg = f"Invalid client type: expected ComputeContext/ClusterContext, got: {type(context).__name__}"
         raise ValueError(msg)

@@ -169,10 +169,6 @@ pub async fn print_workspace_details(
         "AWS connected",
         if aws_connected { "yes" } else { "no" },
     ]);
-    table.add_row(vec![
-        "Idle timeout (mins)",
-        &workspace.idle_timeout_mins.to_string(),
-    ]);
     table.add_row(vec!["Created at", &workspace.created_at.to_string()]);
 
     println!("{table}");

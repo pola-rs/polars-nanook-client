@@ -4,7 +4,7 @@ import builtins
 import json
 import keyword
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
 
 import polars as pl
 
@@ -34,16 +34,20 @@ from polars.exceptions import (  # noqa: F401
     StructFieldNotFoundError,
 )
 
+import polars_nanook.polars_nanook as pcr
+from polars_nanook.query.dst import DeltaDst, IcebergDst
 from polars_nanook.query.query_status import QueryStatus
+
+DstT = TypeVar("DstT", DeltaDst, IcebergDst)
 
 if TYPE_CHECKING:
     from typing import Any
 
     from polars import DataFrame, LazyFrame
 
-    import polars_nanook.polars_nanook as pcr
     from polars_nanook._typing import FileType
     from polars_nanook.query import DirectQuery
+    from polars_nanook.query.dst import Dst
     from polars_nanook.query.query_info import QueryInfo
 
 
@@ -182,12 +186,11 @@ class QueryResult:
 
     def lazy(self) -> LazyFrame:
         """Convert the `QueryResult` into a `LazyFrame`."""
-        if self._deleted:
-            msg = "cannot create a 'LazyFrame', this result has been deleted"
-            raise InvalidOperationError(msg)
+        self._check_readable()
 
-        if self.status != QueryStatus.SUCCESS:
-            msg = "a query must be successful to convert it to a 'LazyFrame'"
+        if self.finished_task_info.table_version is not None:
+            table = ", ".join(self.location or [])
+            msg = f"this result is the table {table}; read it with `pl.scan_delta` or `pl.scan_iceberg`"
             raise InvalidOperationError(msg)
 
         file_type = self.file_type
@@ -210,6 +213,15 @@ class QueryResult:
             raise InvalidOperationError(msg)
         else:
             msg = f"{file_type} not yet supported"
+            raise InvalidOperationError(msg)
+
+    def _check_readable(self) -> None:
+        if self._deleted:
+            msg = "cannot create a 'LazyFrame', this result has been deleted"
+            raise InvalidOperationError(msg)
+
+        if self.status != QueryStatus.SUCCESS:
+            msg = "a query must be successful to convert it to a 'LazyFrame'"
             raise InvalidOperationError(msg)
 
     def __repr__(self) -> str:
@@ -438,6 +450,120 @@ class QueryResult:
 
         self._query.delete_result()
         self._deleted = True
+
+
+class _TableQueryResult(QueryResult, Generic[DstT]):
+    """The result of a query that wrote to a table, read with the sink's arguments."""
+
+    def __init__(
+        self,
+        result: QueryInfo,
+        status: QueryStatus,
+        dst: DstT,
+        query: DirectQuery | None = None,
+    ):
+        super().__init__(result, status, query)
+        self._dst: DstT = dst
+
+
+class DeltaQueryResult(_TableQueryResult[DeltaDst]):
+    """The result of a Polars Nanook query that wrote to a Delta Lake table.
+
+    `location` is the table's URI, and `lazy()` scans the table at the version the
+    query created.
+
+    .. note::
+     This object should not be instantiated directly by the user.
+
+    """
+
+    @property
+    def version(self) -> int | None:
+        """The table version that the query created.
+
+        This is None when the query created no version, e.g. with `mode="ignore"`
+        on a table that exists.
+        """
+        table_version = self.finished_task_info.table_version
+        if isinstance(table_version, pcr.TableVersionPy.Delta):
+            return table_version.version
+        return None
+
+    def lazy(self) -> LazyFrame:
+        """Scan the table at the version the query created.
+
+        The table is read with the query's `storage_options`. Without a version,
+        this scans the table's latest version.
+        """
+        self._check_readable()
+
+        from deltalake import DeltaTable
+
+        target = self._dst.target
+        # `scan_delta` ignores `version` for a `DeltaTable`.
+        source = target.table_uri if isinstance(target, DeltaTable) else target
+        return pl.scan_delta(
+            source, version=self.version, storage_options=self._dst.storage_options
+        )
+
+
+class IcebergQueryResult(_TableQueryResult[IcebergDst]):
+    """The result of a Polars Nanook query that wrote to an Iceberg table.
+
+    `location` is the table's identifier, and `lazy()` scans the table at the
+    snapshot the query created.
+
+    .. note::
+     This object should not be instantiated directly by the user.
+
+    """
+
+    @property
+    def snapshot_id(self) -> int | None:
+        """The id of the table snapshot that the query created.
+
+        This is None when the query created no snapshot, or when that snapshot has
+        expired.
+        """
+        table_version = self.finished_task_info.table_version
+        if isinstance(table_version, pcr.TableVersionPy.Iceberg):
+            return table_version.snapshot_id
+        return None
+
+    def lazy(self) -> LazyFrame:
+        """Scan the table at the snapshot the query created.
+
+        The table is loaded with the query's `catalog` and `storage_options`.
+        Without a snapshot id, this scans the table's current snapshot.
+        """
+        self._check_readable()
+
+        import pyiceberg.table
+
+        target = self._dst.target
+        if isinstance(target, pyiceberg.table.Table):
+            # Loaded before the query, so it doesn't know the new snapshot.
+            target = target.catalog.load_table(target.name())
+        return pl.scan_iceberg(
+            target,
+            snapshot_id=self.snapshot_id,
+            catalog=self._dst.catalog,
+            storage_options=self._dst.storage_options,
+        )
+
+
+def new_query_result(
+    result: QueryInfo,
+    status: QueryStatus,
+    dst: Dst | str | Path,
+    query: DirectQuery | None = None,
+) -> QueryResult:
+    """Return the result type for a query that wrote to `dst`."""
+    if isinstance(dst, DeltaDst):
+        return DeltaQueryResult(result, status, dst, query)
+    if isinstance(dst, IcebergDst):
+        return IcebergQueryResult(result, status, dst, query)
+    return QueryResult(result, status, query)
 
 
 def decode_error(encoded: str) -> BaseException:

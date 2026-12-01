@@ -50,7 +50,7 @@ pub struct AWSWorkspaceStartCallbackArgs {
 }
 
 /// The CloudFormation stack a delete leaves behind. Remove it to finish the teardown.
-#[cfg_attr(feature = "pyo3", pyclass(skip_from_py_object, get_all))]
+#[cfg_attr(feature = "pyo3", pyclass(get_all))]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 #[derive(Deserialize, Serialize, Debug)]
 pub struct DeleteWorkspaceModel {
@@ -58,7 +58,7 @@ pub struct DeleteWorkspaceModel {
     pub url: String,
 }
 
-#[cfg_attr(feature = "pyo3", pyclass(skip_from_py_object, get_all))]
+#[cfg_attr(feature = "pyo3", pyclass(get_all))]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 #[derive(Deserialize, Serialize, Debug)]
 pub struct WorkspaceSetupUrlModel {
@@ -70,7 +70,7 @@ pub struct WorkspaceSetupUrlModel {
     pub barebones_template_url: String,
 }
 
-#[cfg_attr(feature = "pyo3", pyclass(skip_from_py_object, get_all))]
+#[cfg_attr(feature = "pyo3", pyclass(get_all))]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 #[derive(Deserialize, Serialize, Debug)]
 pub struct WorkspaceAwsStackModel {
@@ -78,7 +78,7 @@ pub struct WorkspaceAwsStackModel {
     pub console_url: String,
 }
 
-#[cfg_attr(feature = "pyo3", pyclass(skip_from_py_object, get_all))]
+#[cfg_attr(feature = "pyo3", pyclass(get_all))]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 #[derive(Deserialize, Serialize, Debug)]
 pub struct WorkspaceAWSSettingsOutputModel {
@@ -107,7 +107,7 @@ pub enum AwsConnectionStatusModel {
 
 /// A workspace's AWS connection as one resource. The fields are filled in as the
 /// CloudFormation stack progresses, so everything except the status is optional.
-#[cfg_attr(feature = "pyo3", pyclass(skip_from_py_object))]
+#[cfg_attr(feature = "pyo3", pyclass)]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 #[derive(Deserialize, Serialize, Debug)]
 pub struct WorkspaceAwsConnectionModel {

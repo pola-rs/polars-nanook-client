@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 #[cfg(feature = "server")]
 use crate::common::{validate_alphanumeric_name, validate_alphanumeric_name_opt};
+use crate::{ComputeProviderModel, WorkspaceClusterDefaultsModel};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "server", derive(Validate, JsonSchema))]
@@ -59,8 +60,9 @@ pub struct WorkspaceDetailsArgs {
     pub name: Option<String>,
     #[cfg_attr(feature = "server", garde(length(max = 512)))]
     pub description: Option<String>,
-    #[cfg_attr(feature = "server", garde(range(min = 10)))]
-    pub idle_timeout_mins: Option<i32>,
+    #[serde(default)]
+    #[cfg_attr(feature = "server", garde(skip))]
+    pub default_provider: Option<ComputeProviderModel>,
 }
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
@@ -130,7 +132,10 @@ pub struct WorkspaceModel {
     pub creator_id: Uuid,
     #[deprecated_since_client("0.11.0")]
     pub status: WorkspaceStateModel,
-    /// The time a cluster can be idle before it will be automatically killed
+    /// The AWS idle timeout, see [`AwsProviderModel::idle_timeout_mins`]
+    #[cfg(feature = "server")]
+    #[deprecated_since_client("0.14.0")]
+    #[schemars(skip)]
     pub idle_timeout_mins: i32,
     /// Creation timestamp
     pub created_at: DateTime<Utc>,
@@ -140,16 +145,56 @@ pub struct WorkspaceModel {
     pub deleted_at: Option<DateTime<Utc>>,
 }
 
-#[cfg_attr(feature = "pyo3", pyclass(from_py_object, get_all))]
+#[cfg_attr(feature = "server", derive(JsonSchema))]
+#[derive(Clone, Deserialize, Serialize, Debug, PartialEq)]
+pub struct AwsProviderModel {
+    /// Whether the workspace can start clusters on this provider now
+    pub available: bool,
+    pub defaults: Option<WorkspaceClusterDefaultsModel>,
+    /// The time an AWS cluster can be idle before it will be automatically killed
+    pub idle_timeout_mins: Option<i32>,
+}
+
+#[derive(Deserialize, Serialize, Debug)]
+#[cfg_attr(feature = "server", derive(Validate, JsonSchema))]
+pub struct AwsIdleTimeoutArgs {
+    #[cfg_attr(feature = "server", garde(range(min = 10)))]
+    pub idle_timeout_mins: i32,
+}
+
+#[cfg_attr(feature = "server", derive(JsonSchema))]
+#[derive(Clone, Deserialize, Serialize, Debug, PartialEq)]
+pub struct ServerlessProviderModel {
+    /// Whether serverless compute is offered on this deployment
+    pub available: bool,
+    /// Whether serverless is enabled for this workspace
+    pub enabled: bool,
+    pub regions: Vec<String>,
+    /// The region clients start serverless clusters in when they don't pick one
+    pub default_region: String,
+    /// The time a serverless cluster can be idle before it will be automatically killed
+    pub idle_timeout_mins: i32,
+}
+
+#[derive(Deserialize, Serialize, Debug)]
+#[cfg_attr(feature = "server", derive(Validate, JsonSchema))]
+pub struct ServerlessDefaultRegionArgs {
+    #[cfg_attr(feature = "server", garde(skip))]
+    pub region: String,
+}
+
+#[derive(Deserialize, Serialize, Debug)]
+#[cfg_attr(feature = "server", derive(Validate, JsonSchema))]
+pub struct ServerlessIdleTimeoutArgs {
+    #[cfg_attr(feature = "server", garde(range(min = 1)))]
+    pub idle_timeout_mins: i32,
+}
+
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 #[derive(Clone, Deserialize, Serialize, Debug, PartialEq)]
 pub struct WorkspaceProvidersModel {
-    /// Whether the workspace has a live AWS connection
-    pub aws: bool,
-    /// Whether a Kubernetes compute cluster has ever been registered for this workspace
-    pub kubernetes: bool,
-    /// Whether a Ray compute cluster has ever been registered for this workspace
-    pub ray: bool,
-    /// Whether a bare-metal compute cluster has ever been registered for this workspace
-    pub bare_metal: bool,
+    /// The provider clients start a cluster on when the user does not pick one
+    pub default_provider: ComputeProviderModel,
+    pub aws: AwsProviderModel,
+    pub serverless: ServerlessProviderModel,
 }

@@ -6,14 +6,15 @@ use async_trait::async_trait;
 #[cfg(any(test, feature = "test-utils"))]
 use mockall::automock;
 use polars_axum_models::{
-    ComputeClusterNodeInfoModel, ComputeClusterPublicInfoModel, ComputeModel, DeleteWorkspaceModel,
-    GetClusterFilterArgs, GetQueryArgs, ManifestModel, ManifestQueryArgs, OrganizationCreateArgs,
-    OrganizationModel, QueryFailedArgs, QueryModel, QueryStartedArgs, QueryUpdateArgs,
-    QueryWithStateTimingAndResultModel, RegisterComputeClusterManifestArgs,
-    StartComputeClusterArgs, StartComputeClusterManifestArgs, UserModel, WorkSpaceArgs,
-    WorkSpaceTokenBodyArgs, WorkspaceAPITokenModel, WorkspaceApiTokenWithNameModel,
-    WorkspaceAwsConnectionModel, WorkspaceAwsStackModel, WorkspaceClusterDefaultsModel,
-    WorkspaceModel, WorkspaceSetupUrlModel, WorkspaceWithUrlModel,
+    CatalogCredentialsModel, ComputeClusterNodeInfoModel, ComputeClusterPublicInfoModel,
+    ComputeModel, DeleteWorkspaceModel, GetClusterFilterArgs, GetQueryArgs, ManifestModel,
+    ManifestQueryArgs, OrganizationCreateArgs, OrganizationModel, QueryFailedArgs, QueryModel,
+    QueryStartedArgs, QueryUpdateArgs, QueryWithStateTimingAndResultModel,
+    RegisterComputeClusterManifestArgs, StartComputeClusterArgs, StartComputeClusterManifestArgs,
+    UserModel, WorkSpaceArgs, WorkSpaceTokenBodyArgs, WorkspaceAPITokenModel,
+    WorkspaceApiTokenWithNameModel, WorkspaceAwsConnectionModel, WorkspaceAwsStackModel,
+    WorkspaceClusterDefaultsModel, WorkspaceModel, WorkspaceProvidersModel, WorkspaceSetupUrlModel,
+    WorkspaceWithUrlModel,
 };
 use uuid::Uuid;
 
@@ -52,16 +53,26 @@ pub trait ControlPlaneClient: Send + Sync {
     async fn create_workspace(&self, params: WorkSpaceArgs) -> Result<WorkspaceModel, ApiError>;
     async fn get_workspace(&self, workspace_id: Uuid) -> Result<WorkspaceModel, ApiError>;
     async fn delete_workspace(&self, workspace_id: Uuid) -> Result<(), ApiError>;
+    /// Credentials of a connected catalog's role, vended to the logged-in user.
+    async fn get_catalog_credentials(
+        &self,
+        workspace_id: Uuid,
+        catalog_name: String,
+    ) -> Result<CatalogCredentialsModel, ApiError>;
     async fn get_workspaces(
         &self,
         name: Option<String>,
         organization_id: Option<Uuid>,
     ) -> Result<Vec<WorkspaceModel>, ApiError>;
-    async fn get_cluster_defaults(
+    async fn get_workspace_providers(
+        &self,
+        workspace_id: Uuid,
+    ) -> Result<WorkspaceProvidersModel, ApiError>;
+    async fn get_aws_defaults(
         &self,
         workspace_id: Uuid,
     ) -> Result<Option<WorkspaceClusterDefaultsModel>, ApiError>;
-    async fn set_cluster_defaults(
+    async fn set_aws_defaults(
         &self,
         workspace_id: Uuid,
         params: &WorkspaceClusterDefaultsModel,

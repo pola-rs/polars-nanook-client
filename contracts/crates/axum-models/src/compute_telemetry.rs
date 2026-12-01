@@ -23,6 +23,9 @@ pub struct GetComputeLogsArgs {
     pub start: Option<DateTime<Utc>>,
     /// Defaults to now.
     pub end: Option<DateTime<Utc>>,
+    /// Return at most this many of the newest lines.
+    #[cfg_attr(feature = "server", garde(range(min = 1, max = 5000)))]
+    pub limit: u32,
 }
 
 #[derive(Deserialize, Serialize, Debug)]
@@ -39,16 +42,18 @@ pub struct GetComputeMetricsArgs {
     pub start: Option<DateTime<Utc>>,
     /// Defaults to now.
     pub end: Option<DateTime<Utc>>,
-    /// Minimum interval between data points, in seconds.
-    pub interval: Option<u32>,
 }
 
 #[derive(Deserialize, Serialize, Debug)]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
 pub struct ComputeLogLineModel {
     pub timestamp: DateTime<Utc>,
-    pub line: String,
+    pub level: String,
+    pub message: String,
+    pub component: Option<String>,
+    pub query_id: Option<String>,
     pub instance: Option<String>,
+    pub node_name: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Debug)]

@@ -186,6 +186,17 @@ pub fn polars_version() -> String {
         .to_string()
 }
 
+pub fn python_version_string() -> String {
+    VERSIONS
+        .get()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .0
+        .python
+        .to_string()
+}
+
 #[pyfunction]
 pub fn python_version(py: Python<'_>) -> String {
     let version = py.version_info();

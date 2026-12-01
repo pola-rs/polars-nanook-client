@@ -16,7 +16,7 @@ use protos_client_compute::tonic::codegen::http::header::{
 use protos_client_compute::tonic::codegen::http::{HeaderMap, HeaderName, HeaderValue};
 use protos_client_compute::tonic::transport::Uri;
 use protos_common::query_info::FileType;
-use protos_common::{QueryOutput, QueryResult};
+use protos_common::{QueryOutput, QueryResult, TableVersion};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::pyclass;
@@ -177,6 +177,28 @@ pub struct QueryInfoPy {
     pub stages_stats: Option<BTreeMap<u32, StageStatsPy>>,
     #[pyo3(get)]
     pub status: Option<QueryStatusCodeModel>,
+    /// Set when the query wrote to a Delta or Iceberg table.
+    #[pyo3(get)]
+    pub table_version: Option<TableVersionPy>,
+}
+
+/// The table version that a Delta or Iceberg sink committed.
+#[pyclass(frozen, from_py_object)]
+#[derive(Clone)]
+pub enum TableVersionPy {
+    /// `version` is `None` when the commit created no version.
+    Delta { version: Option<i64> },
+    /// `snapshot_id` is `None` when the commit created no snapshot.
+    Iceberg { snapshot_id: Option<i64> },
+}
+
+impl From<TableVersion> for TableVersionPy {
+    fn from(value: TableVersion) -> Self {
+        match value {
+            TableVersion::Delta { version } => Self::Delta { version },
+            TableVersion::Iceberg { snapshot_id } => Self::Iceberg { snapshot_id },
+        }
+    }
 }
 
 #[pymethods]
@@ -235,6 +257,11 @@ pub(crate) fn query_result_to_py(
         finished_stages: query_info.finished_stages,
         failed_stages: query_info.failed_stages,
         n_rows_result: query_info.output.as_ref().map(|o| o.n_rows_result),
+        table_version: query_info
+            .output
+            .as_ref()
+            .and_then(|o| o.table_version)
+            .map(Into::into),
         errors: query_info.errors,
         file_type_sink: file_type.to_string(),
         ir_plan_explain: None,
@@ -265,7 +292,7 @@ pub struct QueryPlanTimingPy {
     pub plan_end_time: Option<String>,
 }
 
-#[pyclass(skip_from_py_object, get_all)]
+#[pyclass(get_all)]
 pub struct QueryDetailPy {
     pub id: String,
     pub user_name: String,

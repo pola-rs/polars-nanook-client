@@ -257,6 +257,19 @@ impl ControlPlaneClient for AutoRefreshApiControlPlaneClient {
         self.call(|client| client.get_workspace(workspace_id)).await
     }
 
+    async fn get_catalog_credentials(
+        &self,
+        workspace_id: Uuid,
+        catalog_name: String,
+    ) -> Result<CatalogCredentialsModel, ApiError> {
+        self.call(move |client| async move {
+            client
+                .catalog_credentials(workspace_id, &catalog_name)
+                .await
+        })
+        .await
+    }
+
     async fn delete_workspace(&self, workspace_id: Uuid) -> Result<(), ApiError> {
         self.call(|client| client.delete_workspace(workspace_id))
             .await?;
@@ -283,20 +296,28 @@ impl ControlPlaneClient for AutoRefreshApiControlPlaneClient {
         .await
     }
 
-    async fn get_cluster_defaults(
+    async fn get_workspace_providers(
         &self,
         workspace_id: Uuid,
-    ) -> Result<Option<WorkspaceClusterDefaultsModel>, ApiError> {
-        self.call(|client| client.get_cluster_defaults(workspace_id))
+    ) -> Result<WorkspaceProvidersModel, ApiError> {
+        self.call(|client| client.get_workspace_providers(workspace_id))
             .await
     }
 
-    async fn set_cluster_defaults(
+    async fn get_aws_defaults(
+        &self,
+        workspace_id: Uuid,
+    ) -> Result<Option<WorkspaceClusterDefaultsModel>, ApiError> {
+        self.call(|client| client.get_aws_defaults(workspace_id))
+            .await
+    }
+
+    async fn set_aws_defaults(
         &self,
         workspace_id: Uuid,
         params: &WorkspaceClusterDefaultsModel,
     ) -> Result<(), ApiError> {
-        self.call(|client| client.set_cluster_defaults(workspace_id, params))
+        self.call(|client| client.set_aws_defaults(workspace_id, params))
             .await
     }
 

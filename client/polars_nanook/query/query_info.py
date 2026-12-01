@@ -62,6 +62,11 @@ class QueryInfo:
         return self.inner.file_type_sink
 
     @property
+    def table_version(self) -> pcr.TableVersionPy | None:
+        """Get the table version that a Delta or Iceberg sink committed."""
+        return self.inner.table_version
+
+    @property
     def ir_plan_explain(self) -> str | None:
         """Get the IR plan."""
         return self.inner.ir_plan_explain

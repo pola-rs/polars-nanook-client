@@ -30,6 +30,7 @@ pub enum QueryStatusCodeModel {
     Success,
     Failed,
     Canceled,
+    Canceling,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

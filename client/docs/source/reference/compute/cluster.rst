@@ -6,6 +6,7 @@ ClusterContext
 
 .. autoclass:: ClusterContext
     :members:
+    :inherited-members:
     :noindex:
     :autosummary:
     :autosummary-nosignatures:

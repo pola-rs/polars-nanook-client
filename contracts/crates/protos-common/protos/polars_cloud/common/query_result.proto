@@ -8,6 +8,28 @@ message QueryOutput {
   repeated Destination destination = 1;
   FileType file_type = 2;
   uint64 n_rows_result = 3;
+  // Set when the query wrote to a Delta or Iceberg table. `destination` then
+  // names the table instead of the files.
+  optional TableVersion table_version = 4;
+}
+
+// The table version that a sink created by committing its files.
+message TableVersion {
+  message Delta {
+    // Absent when the commit created no version, e.g. with mode "ignore" on a
+    // table that exists.
+    optional int64 version = 1;
+  }
+
+  message Iceberg {
+    // Absent when the commit created no snapshot.
+    optional int64 snapshot_id = 1;
+  }
+
+  oneof format {
+    Delta delta = 1;
+    Iceberg iceberg = 2;
+  }
 }
 
 enum FileType {

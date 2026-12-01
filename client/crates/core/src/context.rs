@@ -3,22 +3,38 @@ use std::time::Duration;
 use anyhow::anyhow;
 use polars_axum_models::{
     ComputeProviderModel, ComputeStatusModel, DBCPUArchitectureModel, InstanceSpecsModel,
-    WorkspaceClusterDefaultsModel,
+    WorkspaceClusterDefaultsModel, WorkspaceProvidersModel,
 };
 use pyo3::{pyclass, pymethods};
 use uuid::Uuid;
 
-use crate::{ApiError, ApiResult, Client};
+use crate::{ApiError, ApiResult, Client, ClientConfig};
+
+async fn get_providers<'a>(
+    client: &Client,
+    cached: &'a mut Option<WorkspaceProvidersModel>,
+    workspace_id: Uuid,
+) -> anyhow::Result<&'a WorkspaceProvidersModel> {
+    if cached.is_none() {
+        *cached = Some(client.get_workspace_providers(workspace_id).await?);
+    }
+    Ok(cached.as_ref().unwrap())
+}
 
 async fn get_defaults<'a>(
     client: &Client,
-    cached: &'a mut Option<Option<WorkspaceClusterDefaultsModel>>,
+    cached: &'a mut Option<WorkspaceProvidersModel>,
     workspace_id: Uuid,
-) -> anyhow::Result<&'a Option<WorkspaceClusterDefaultsModel>> {
-    if cached.is_none() {
-        *cached = Some(client.get_cluster_defaults(workspace_id).await?);
-    }
-    Ok(cached.as_ref().unwrap())
+    provider: ComputeProviderModel,
+) -> anyhow::Result<Option<&'a WorkspaceClusterDefaultsModel>> {
+    Ok(match provider {
+        ComputeProviderModel::Aws => get_providers(client, cached, workspace_id)
+            .await?
+            .aws
+            .defaults
+            .as_ref(),
+        ComputeProviderModel::Serverless => None,
+    })
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -30,11 +46,12 @@ pub async fn resolve_compute_context_specs(
     cpu_architectures: Option<Vec<DBCPUArchitectureModel>>,
     mut instance_type: Option<String>,
     storage: Option<u32>,
-    mut big_instance_type: Option<String>,
-    mut big_instance_multiplier: Option<u32>,
-    big_instance_storage: Option<u32>,
     cluster_size: Option<u32>,
+    provider: Option<ComputeProviderModel>,
+    mut region: Option<String>,
 ) -> ApiResult<ComputeContextSpecs> {
+    let provider = ClientConfig::resolve_default_provider(provider);
+
     if instance_type.is_some()
         && (cpus.is_some() || memory.is_some() || cpu_architectures.is_some())
     {
@@ -50,40 +67,39 @@ pub async fn resolve_compute_context_specs(
         ));
     }
 
-    if big_instance_type.is_some() && big_instance_multiplier.is_some() {
+    let mut providers = None;
+
+    let workspace_default = provider.is_none();
+    let provider = match provider {
+        Some(provider) => provider,
+        None => {
+            get_providers(&client, &mut providers, workspace_id)
+                .await?
+                .default_provider
+        },
+    };
+    if provider == ComputeProviderModel::Aws && region.is_some() {
+        let hint = if workspace_default {
+            " (the provider comes from the workspace default)"
+        } else {
+            ""
+        };
         return Err(ApiError::ComputeClusterMisspecified(
-            "cannot specify both `big_instance_type` AND `big_instance_multiplier`".into(),
+            format!("`region` is only supported with `provider=\"serverless\"`{hint}").into(),
         ));
     }
-
-    if instance_type.is_some() && big_instance_multiplier.is_some() {
-        return Err(ApiError::ComputeClusterMisspecified(
-            "cannot specify both `instance_type` AND `big_instance_multiplier`".into(),
-        ));
+    if provider == ComputeProviderModel::Serverless && region.is_none() {
+        region = Some(
+            get_providers(&client, &mut providers, workspace_id)
+                .await?
+                .serverless
+                .default_region
+                .clone(),
+        );
     }
-
-    if (cpus.is_some() || memory.is_some()) && big_instance_type.is_some() {
-        return Err(ApiError::ComputeClusterMisspecified(
-            "cannot specify both (`memory` or `cpus`) AND `big_instance_type`".into(),
-        ));
-    }
-
-    if (memory.is_none() || cpus.is_none()) && big_instance_multiplier.is_some() {
-        return Err(ApiError::ComputeClusterMisspecified(
-            "cannot specify `big_instance_multiplier` without (`memory` AND `cpus`)".into(),
-        ));
-    }
-
-    if instance_type.is_none() && big_instance_type.is_some() {
-        return Err(ApiError::ComputeClusterMisspecified(
-            "cannot specify a `big_instance_type` while no `instance_type` is set".into(),
-        ));
-    }
-
-    let mut defaults = None;
-
     if memory.is_none() && cpus.is_none() && instance_type.is_none() {
-        let Some(defaults) = get_defaults(&client, &mut defaults, workspace_id).await? else {
+        let Some(defaults) = get_defaults(&client, &mut providers, workspace_id, provider).await?
+        else {
             return Err(ApiError::ComputeClusterMisspecified(
                 "Compute specification not provided and no defaults available for workspace."
                     .into(),
@@ -91,19 +107,16 @@ pub async fn resolve_compute_context_specs(
         };
 
         match &defaults.instance_specs {
-            InstanceSpecsModel::InstanceType { standard, big } => {
+            InstanceSpecsModel::InstanceType { standard } => {
                 instance_type = Some(standard.clone());
-                big_instance_type = big.clone();
             },
             InstanceSpecsModel::Specs {
                 cpus: cpus_d,
                 ram_gb: ram_gb_d,
-                multiplier,
                 ..
             } => {
                 cpus = Some(*cpus_d);
                 memory = Some(*ram_gb_d);
-                big_instance_multiplier = *multiplier;
             },
         }
     }
@@ -114,7 +127,8 @@ pub async fn resolve_compute_context_specs(
         && !cpu_architectures.is_empty()
     {
         Some(cpu_architectures)
-    } else if let Some(defaults) = get_defaults(&client, &mut defaults, workspace_id).await?
+    } else if let Some(defaults) =
+        get_defaults(&client, &mut providers, workspace_id, provider).await?
         && let InstanceSpecsModel::Specs {
             cpu_architectures, ..
         } = &defaults.instance_specs
@@ -122,32 +136,24 @@ pub async fn resolve_compute_context_specs(
     {
         Some(cpu_architectures.clone())
     } else {
-        Some(DBCPUArchitectureModel::defaults())
+        Some(vec![DBCPUArchitectureModel::Arm64])
     };
 
     let storage_resolved = if let Some(storage) = storage {
         Some(storage)
     } else {
-        get_defaults(&client, &mut defaults, workspace_id)
+        get_defaults(&client, &mut providers, workspace_id, provider)
             .await?
-            .as_ref()
             .and_then(|d| d.storage.map(|x| x as u32))
     };
 
     let cluster_size_resolved = if let Some(cluster_size) = cluster_size {
         cluster_size
     } else {
-        get_defaults(&client, &mut defaults, workspace_id)
+        get_defaults(&client, &mut providers, workspace_id, provider)
             .await?
-            .as_ref()
             .map(|d| d.cluster_size as u32)
-            .unwrap_or({
-                if big_instance_type.is_some() || big_instance_multiplier.is_some() {
-                    2
-                } else {
-                    1
-                }
-            })
+            .unwrap_or(1)
     };
 
     Ok(ComputeContextSpecs {
@@ -155,12 +161,10 @@ pub async fn resolve_compute_context_specs(
         memory,
         cpu_architectures: cpu_architectures_resolved,
         instance_type,
-        big_instance_type,
-        big_instance_multiplier,
         storage: storage_resolved,
-        big_instance_storage,
         cluster_size: cluster_size_resolved,
-        provider: None,
+        provider: Some(provider),
+        region,
     })
 }
 
@@ -222,19 +226,16 @@ pub struct ComputeContextSpecs {
     pub memory: Option<u32>,
     pub cpu_architectures: Option<Vec<DBCPUArchitectureModel>>,
     pub instance_type: Option<String>,
-    pub big_instance_type: Option<String>,
-    pub big_instance_multiplier: Option<u32>,
     pub storage: Option<u32>,
-    pub big_instance_storage: Option<u32>,
     pub cluster_size: u32,
-    #[pyo3(set)]
     pub provider: Option<ComputeProviderModel>,
+    pub region: Option<String>,
 }
 
 #[pymethods]
 impl ComputeContextSpecs {
     #[new]
-    #[pyo3(signature=(*, cpus=None, memory=None, cpu_architectures=None, instance_type=None, big_instance_type=None, big_instance_multiplier=None, storage=None, big_instance_storage=None, cluster_size, provider=None)
+    #[pyo3(signature=(*, cpus=None, memory=None, cpu_architectures=None, instance_type=None, storage=None, cluster_size, provider=None, region=None)
     )]
     #[expect(clippy::too_many_arguments)]
     pub fn new(
@@ -242,24 +243,20 @@ impl ComputeContextSpecs {
         memory: Option<u32>,
         cpu_architectures: Option<Vec<DBCPUArchitectureModel>>,
         instance_type: Option<String>,
-        big_instance_type: Option<String>,
-        big_instance_multiplier: Option<u32>,
         storage: Option<u32>,
-        big_instance_storage: Option<u32>,
         cluster_size: u32,
         provider: Option<ComputeProviderModel>,
+        region: Option<String>,
     ) -> Self {
         Self {
             cpus,
             memory,
             cpu_architectures,
             instance_type,
-            big_instance_type,
-            big_instance_multiplier,
             storage,
-            big_instance_storage,
             cluster_size,
             provider,
+            region,
         }
     }
 }
@@ -268,7 +265,7 @@ impl ComputeContextSpecs {
 mod tests {
     use std::sync::Arc;
 
-    use polars_axum_models::DBCPUArchitectureModel;
+    use polars_axum_models::{AwsProviderModel, DBCPUArchitectureModel, ServerlessProviderModel};
     use rstest::{fixture, rstest};
     use testresult::TestResult;
     use uuid::Uuid;
@@ -279,6 +276,24 @@ mod tests {
     #[fixture]
     fn client() -> Client {
         Arc::new(MockControlPlaneClient::new())
+    }
+
+    fn aws_providers(defaults: Option<WorkspaceClusterDefaultsModel>) -> WorkspaceProvidersModel {
+        WorkspaceProvidersModel {
+            default_provider: ComputeProviderModel::Aws,
+            aws: AwsProviderModel {
+                available: true,
+                defaults,
+                idle_timeout_mins: Some(60),
+            },
+            serverless: ServerlessProviderModel {
+                available: false,
+                enabled: false,
+                regions: Vec::new(),
+                default_region: "us-east-2".to_owned(),
+                idle_timeout_mins: 5,
+            },
+        }
     }
 
     // Helper to call with commonly used defaults for storage and cluster_size
@@ -297,12 +312,89 @@ mod tests {
             cpu_architectures,
             instance_type,
             Some(16), // storage — explicit, avoids defaults fetch
+            Some(1),  // cluster_size — explicit, avoids defaults fetch
+            Some(ComputeProviderModel::Aws),
             None,
-            None,
-            None,
-            Some(1), // cluster_size — explicit, avoids defaults fetch
         )
         .await
+    }
+
+    fn providers_client(default_provider: Option<ComputeProviderModel>) -> Client {
+        let mut mock = MockControlPlaneClient::new();
+        mock.expect_get_workspace_providers()
+            .times(0..=1)
+            .returning(move |_| {
+                let providers = aws_providers(None);
+                Ok(WorkspaceProvidersModel {
+                    default_provider: default_provider.unwrap_or(ComputeProviderModel::Aws),
+                    serverless: ServerlessProviderModel {
+                        default_region: "eu-west-1".to_owned(),
+                        ..providers.serverless
+                    },
+                    ..providers
+                })
+            });
+        Arc::new(mock)
+    }
+
+    #[rstest]
+    #[case::serverless(
+        None,
+        Some(ComputeProviderModel::Serverless),
+        Some("us-east-2"),
+        Ok(Some("us-east-2"))
+    )]
+    #[case::serverless_without_region(
+        None,
+        Some(ComputeProviderModel::Serverless),
+        None,
+        Ok(Some("eu-west-1"))
+    )]
+    #[case::aws_with_region(
+        None,
+        Some(ComputeProviderModel::Aws),
+        Some("us-east-2"),
+        Err("`region` is only supported with `provider=\"serverless\"`")
+    )]
+    #[case::default_serverless_without_region(
+        Some(ComputeProviderModel::Serverless),
+        None,
+        None,
+        Ok(Some("eu-west-1"))
+    )]
+    #[case::default_aws_with_region(
+        Some(ComputeProviderModel::Aws),
+        None,
+        Some("us-east-2"),
+        Err(
+            "`region` is only supported with `provider=\"serverless\"` (the provider comes from the workspace default)"
+        )
+    )]
+    #[tokio::test]
+    async fn test_resolve_region(
+        #[case] default_provider: Option<ComputeProviderModel>,
+        #[case] provider: Option<ComputeProviderModel>,
+        #[case] region: Option<&str>,
+        #[case] expected: Result<Option<&str>, &str>,
+    ) -> TestResult {
+        let result = resolve_compute_context_specs(
+            providers_client(default_provider),
+            Uuid::now_v7(),
+            Some(2),
+            Some(4),
+            None,
+            None,
+            Some(16),
+            Some(1),
+            provider,
+            region.map(str::to_owned),
+        )
+        .await;
+        match expected {
+            Ok(resolved) => assert_eq!(result?.region.as_deref(), resolved),
+            Err(error) => assert_eq!(result.unwrap_err().to_string(), error),
+        }
+        Ok(())
     }
 
     #[rstest]
@@ -384,84 +476,6 @@ mod tests {
 
     #[rstest]
     #[tokio::test]
-    async fn test_resolve_big_instance_type_and_multiplier(client: Client) -> TestResult {
-        let err = resolve_compute_context_specs(
-            client,
-            Uuid::now_v7(),
-            None,
-            None,
-            None,
-            None,
-            Some(16),
-            Some("r5.4xlarge".into()),
-            Some(2),
-            None,
-            Some(1),
-        )
-        .await
-        .unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("cannot specify both `big_instance_type` AND `big_instance_multiplier`")
-        );
-
-        Ok(())
-    }
-
-    #[rstest]
-    #[tokio::test]
-    async fn test_resolve_instance_type_and_big_instance_multiplier(client: Client) -> TestResult {
-        let err = resolve_compute_context_specs(
-            client,
-            Uuid::now_v7(),
-            None,
-            None,
-            None,
-            Some("t3.micro".into()),
-            Some(16),
-            None,
-            Some(2),
-            None,
-            Some(1),
-        )
-        .await
-        .unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("cannot specify both `instance_type` AND `big_instance_multiplier`")
-        );
-
-        Ok(())
-    }
-
-    #[rstest]
-    #[tokio::test]
-    async fn test_resolve_cpus_memory_and_big_instance_type(client: Client) -> TestResult {
-        let err = resolve_compute_context_specs(
-            client,
-            Uuid::now_v7(),
-            Some(4),
-            Some(8),
-            None,
-            None,
-            Some(16),
-            Some("r5.4xlarge".into()),
-            None,
-            None,
-            Some(1),
-        )
-        .await
-        .unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("cannot specify both (`memory` or `cpus`) AND `big_instance_type`")
-        );
-
-        Ok(())
-    }
-
-    #[rstest]
-    #[tokio::test]
     async fn test_resolve_instance_type(client: Client) -> TestResult {
         let specs = resolve(client, None, None, None, Some("t3.micro".into())).await?;
         assert_eq!(specs.instance_type, Some("t3.micro".into()));
@@ -490,15 +504,15 @@ mod tests {
 
     #[rstest]
     #[tokio::test]
-    async fn test_resolve_cpus_memory_defaults_to_x86_64() -> TestResult {
+    async fn test_resolve_cpus_memory_defaults_to_arm64() -> TestResult {
         let mut mock = MockControlPlaneClient::new();
-        mock.expect_get_cluster_defaults()
-            .returning(move |_| Ok(None));
+        mock.expect_get_workspace_providers()
+            .returning(move |_| Ok(aws_providers(None)));
         let client = Arc::new(mock);
         let specs = resolve(client, Some(4), Some(8), None, None).await?;
         assert_eq!(
             specs.cpu_architectures,
-            Some(vec![DBCPUArchitectureModel::X86_64])
+            Some(vec![DBCPUArchitectureModel::Arm64])
         );
 
         Ok(())
@@ -511,13 +525,13 @@ mod tests {
             client,
             Some(4),
             Some(8),
-            Some(vec![DBCPUArchitectureModel::Arm64]),
+            Some(vec![DBCPUArchitectureModel::X86_64]),
             None,
         )
         .await?;
         assert_eq!(
             specs.cpu_architectures,
-            Some(vec![DBCPUArchitectureModel::Arm64])
+            Some(vec![DBCPUArchitectureModel::X86_64])
         );
 
         Ok(())
@@ -535,17 +549,16 @@ mod tests {
     async fn test_resolve_get_defaults() -> TestResult {
         // mock default specs
         let mut mock = MockControlPlaneClient::new();
-        mock.expect_get_cluster_defaults().returning(move |_| {
-            Ok(Some(WorkspaceClusterDefaultsModel {
+        mock.expect_get_workspace_providers().returning(move |_| {
+            Ok(aws_providers(Some(WorkspaceClusterDefaultsModel {
                 instance_specs: InstanceSpecsModel::Specs {
                     cpus: 5,
                     ram_gb: 10,
                     cpu_architectures: vec![DBCPUArchitectureModel::Arm64],
-                    multiplier: None,
                 },
                 storage: None,
                 cluster_size: 0,
-            }))
+            })))
         });
         let client = Arc::new(mock);
 
@@ -562,24 +575,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_resolve_get_defaults_big_instance() -> TestResult {
+    async fn test_resolve_get_defaults_instance_type() -> TestResult {
         let mut mock = MockControlPlaneClient::new();
-        mock.expect_get_cluster_defaults().returning(move |_| {
-            Ok(Some(WorkspaceClusterDefaultsModel {
+        mock.expect_get_workspace_providers().returning(move |_| {
+            Ok(aws_providers(Some(WorkspaceClusterDefaultsModel {
                 instance_specs: InstanceSpecsModel::InstanceType {
                     standard: "small".to_string(),
-                    big: Some("big".into()),
                 },
                 storage: None,
                 cluster_size: 0,
-            }))
+            })))
         });
         let client = Arc::new(mock);
 
         let specs = resolve(client, None, None, None, None).await?;
 
         assert_eq!(specs.instance_type, Some("small".into()));
-        assert_eq!(specs.big_instance_type, Some("big".into()));
 
         Ok(())
     }

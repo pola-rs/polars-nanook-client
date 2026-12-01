@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package polars_cloud.compute_plane.client.v1;
+
+import "polars_cloud/common/compute_versions.proto";
+
+message GetClusterInfoRequest {}
+
+message GetClusterInfoResponse {
+  ClusterInfo cluster_info = 1;
+}
+
+message ClusterInfo {
+  polars_cloud.common.ComputeVersions versions = 1;
+  // Base directory URL (with trailing slash) where results of queries
+  // without an explicit sink are written. Unset if not configured.
+  optional string anonymous_result_location = 2;
+  bool allow_local_sinks = 3;
+  bool allow_local_scans = 4;
+  // Unset if unlimited.
+  optional uint32 max_workers_per_query = 5;
+  // Unset if a query uses all available workers by default.
+  optional uint32 default_workers_per_query = 6;
+}

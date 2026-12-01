@@ -1,0 +1,9 @@
+pub const QUERY_ID: &str = "polars.nanook.query.id";
+pub const STAGE_NUMBER: &str = "polars.nanook.stage.number";
+pub const STAGE_ATTEMPT_NUMBER: &str = "polars.nanook.stage.attempt_number";
+pub const PRODUCER_ID: &str = "polars.nanook.task.producer.id";
+pub const EPOCH: &str = "polars.nanook.task.epoch";
+pub const WORKER_COUNT: &str = "polars.nanook.observatory.worker_count";
+pub const N_PRODUCERS: &str = "polars.nanook.observatory.n_producers";
+pub const SHUFFLE_BYTES_WRITTEN: &str = "polars.nanook.observatory.shuffle_bytes_written";
+pub const PARTITION_STATS: &str = "polars.nanook.observatory.partition_stats";

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
 #[cfg_attr(feature = "server", derive(JsonSchema))]
-#[cfg_attr(feature = "pyo3", pyclass(skip_from_py_object, get_all))]
+#[cfg_attr(feature = "pyo3", pyclass(get_all))]
 #[deprecated_since_client]
 pub struct UserModel {
     pub id: Uuid,

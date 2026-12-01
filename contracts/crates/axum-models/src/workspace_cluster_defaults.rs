@@ -16,8 +16,6 @@ pub enum InstanceSpecsModel {
     InstanceType {
         #[cfg_attr(feature = "server", garde(skip))]
         standard: String,
-        #[cfg_attr(feature = "server", garde(skip))]
-        big: Option<String>,
     },
     Specs {
         #[cfg_attr(feature = "server", garde(range(min = 1)))]
@@ -27,8 +25,6 @@ pub enum InstanceSpecsModel {
         #[serde(default = "DBCPUArchitectureModel::defaults")]
         #[cfg_attr(feature = "server", garde(length(min = 1)))]
         cpu_architectures: Vec<DBCPUArchitectureModel>,
-        #[cfg_attr(feature = "server", garde(range(min = 1)))]
-        multiplier: Option<u32>,
     },
 }
 
