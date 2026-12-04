@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
     import deltalake
     import polars.io.iceberg
+    import pyiceberg.catalog
     import pyiceberg.table
     from polars._typing import (
         ArrowSchemaExportable,
@@ -366,11 +367,13 @@ class IpcDst(Dst):
                 at any point without it being considered a breaking change.
         """
         self.uri = uri
-        self.compression = compression
+        self.compression: IpcCompression | None = compression
         self.compat_level = compat_level
         self.maintain_order = maintain_order
         self.storage_options = storage_options
-        self.credential_provider = credential_provider
+        self.credential_provider: (
+            CredentialProviderFunction | Literal["auto"] | None
+        ) = credential_provider
 
 
 class IcebergDst(Dst):
@@ -407,7 +410,7 @@ class IcebergDst(Dst):
             More info is available `here <https://py.iceberg.apache.org/configuration/>`__.
         """
         self.target = target
-        self.mode = mode
+        self.mode: Literal["append", "overwrite"] = mode
         self.catalog = catalog
         self.storage_options = storage_options
 
@@ -438,7 +441,7 @@ class DeltaDst(Dst):
             For cloud storages, this may include configurations for authentication etc.
         """
         self.target = target
-        self.mode = mode
+        self.mode: DeltaWriteMode = mode
         self.storage_options = storage_options
 
 

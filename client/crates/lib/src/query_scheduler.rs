@@ -42,14 +42,13 @@ use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use tokio_rustls::rustls::{DigitallySignedStruct, SignatureScheme};
 use tonic::Status;
 use tower::ServiceBuilder;
-use tower::retry::backoff::ExponentialBackoffMaker;
 use tower::util::BoxCloneSyncService;
-use tower::util::rng::HasherRng;
 use tower_grpc_retry::{HttpRetry, Params, RetryUnavailable};
 use tower_http::auth::{AsyncAuthorizeRequest, AsyncRequireAuthorizationLayer};
 use tower_http::set_header::HeaderMetadata;
 use tower_http::set_header::request::SetMultipleRequestHeadersLayer;
 use tracing::Instrument;
+use utils::retry::Linear;
 use utils::{Backoff, Exponential, retry};
 use uuid::Uuid;
 
@@ -77,20 +76,17 @@ const RESULT_WAIT: Duration = Duration::from_secs(10);
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(20);
 
 /// Retries a request that failed with `Unavailable`, which is how an unreachable scheduler
-/// shows up. The backoff adds up to about a minute, like [`GRPC_RETRY_CONNECTION_DEADLINE`].
+/// shows up. Retries start fast to catch a scheduler that is still starting, then slow
+/// down; the backoff adds up to just under a minute.
 fn unavailable_retry_params() -> Params {
     Params {
-        max_retries: 6,
+        max_retries: 20,
         // Buffer that holds the request body for a retry; a larger body is not retried.
         max_request_bytes: 4 * 1024 * 1024,
         backoff: Some(Arc::new(
-            ExponentialBackoffMaker::new(
-                Duration::from_secs(1),
-                Duration::from_secs(30),
-                0.05,
-                HasherRng::new(),
-            )
-            .unwrap(),
+            Linear::new(Duration::from_millis(500), Duration::from_millis(250))
+                .maximum(Duration::from_secs(5))
+                .jitter(0.05),
         )),
     }
 }

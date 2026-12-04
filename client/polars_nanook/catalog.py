@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from polars_nanook import constants
 from polars_nanook.exceptions import WorkspaceResolveError
@@ -26,6 +26,20 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from pyiceberg.catalog import Catalog
+
+    from polars_nanook import _aws_catalog
+
+
+class _Resolver(Protocol):
+    """The functions of `_aws_catalog.py` this module calls."""
+
+    def resolve(self, name: str) -> Catalog: ...
+
+
+if TYPE_CHECKING:
+    # `_aws_catalog.py` is loaded from its file at runtime, so type checkers can't
+    # follow it there. This checks that it provides `_Resolver`.
+    _: _Resolver = _aws_catalog
 
 __all__ = ["CatalogResolver"]
 
@@ -104,7 +118,7 @@ def _resolver_module(workspace_id: UUID) -> ModuleType:
             raise RuntimeError(msg)
 
         credentials = type(sys)(_CREDENTIALS_MODULE)
-        credentials.fetch = _fetch  # type: ignore[attr-defined]
+        credentials.__dict__["fetch"] = _fetch
         spec = importlib.util.spec_from_file_location(
             _RESOLVER_MODULE, Path(__file__).with_name("_aws_catalog.py")
         )
@@ -132,6 +146,9 @@ class CatalogResolver:
     its catalogs loads only in a process that has created a ``CatalogResolver``.
 
     Needs PyIceberg with boto3: ``pip install 'polars-nanook[pyiceberg]'``.
+
+    A catalog whose endpoint doesn't accept a connection within 5 seconds fails after
+    four attempts.
 
     Parameters
     ----------
@@ -174,7 +191,7 @@ class CatalogResolver:
             )
             raise WorkspaceResolveError(msg)
         self._workspace_id = resolved
-        self._module = _resolver_module(resolved)
+        self._module = cast("_Resolver", _resolver_module(resolved))
 
     @property
     def workspace_id(self) -> UUID:
@@ -191,7 +208,7 @@ class CatalogResolver:
     def __call__(self, name: str) -> Catalog:
         """Return the PyIceberg catalog for the connected catalog named `name`."""
         try:
-            return self._module.resolve(name)  # type: ignore[no-any-return]
+            return self._module.resolve(name)
         except ModuleNotFoundError as e:
             if (e.name or "").partition(".")[0] not in _CATALOG_PACKAGES:
                 raise

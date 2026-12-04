@@ -233,7 +233,7 @@ def spawn_many(
     grpc.RpcError
         If the LazyFrame size is too large. See note below.
     """
-    return [  # type: ignore[return-value]
+    return [  # type: ignore[return-value]  # ty: ignore[invalid-explicit-return]
         spawn(
             lf_,
             dst=dst,
@@ -249,7 +249,7 @@ def spawn_many(
             max_workers=max_workers,
             distributed=distributed,
             lineage=lineage,
-            **optimizations,  # type: ignore[arg-type]
+            optimizations=pl.QueryOptFlags(**optimizations),
         )
         for lf_ in lf
     ]
@@ -591,7 +591,8 @@ def spawn(
             raise TypeError(msg)
 
     if is_direct:
-        client: pcr.SchedulerClient = context._get_direct_client()  # type: ignore[assignment]
+        client = context._get_direct_client()
+        assert client is not None
         try:
             q_id = client.do_query(
                 plan=plan,

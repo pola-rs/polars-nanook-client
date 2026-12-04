@@ -1,6 +1,7 @@
-# mypy: disable-error-code="comparison-overlap"
+from __future__ import annotations
+
 from enum import Enum
-from typing import Self, final
+from typing import final
 
 from polars_nanook.polars_nanook import QueryStatusCodeModel
 
@@ -37,7 +38,7 @@ class QueryStatus(Enum):
         ]
 
     @classmethod
-    def _from_api_model(cls, model: QueryStatusCodeModel) -> Self:
+    def _from_api_model(cls, model: QueryStatusCodeModel) -> QueryStatus:
         if model == QueryStatusCodeModel.Queued:
             return cls.QUEUED
         elif model == QueryStatusCodeModel.Scheduled:

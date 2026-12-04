@@ -6,6 +6,7 @@ An entry has ``kind`` (``"glue"`` or ``"s3_tables"``), ``region``, and the Glue
 
 from __future__ import annotations
 
+import functools
 import importlib
 import threading
 import time
@@ -14,6 +15,12 @@ from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from pyiceberg.catalog import Catalog
+
+    # Type checkers see the PyIceberg catalog that `_VendingCatalog` is mixed in
+    # front of, so they check its calls into PyIceberg.
+    _CatalogBase = Catalog
+else:
+    _CatalogBase = object
 
 
 def catalog_properties(entry: dict[str, str]) -> dict[str, str]:
@@ -32,6 +39,7 @@ def catalog_properties(entry: dict[str, str]) -> dict[str, str]:
             "rest.sigv4-enabled": "true",
             "rest.signing-name": "s3tables",
             "rest.signing-region": region,
+            "rest.sigv4.max-retries": str(_CONNECT_ATTEMPTS - 1),
         }
     msg = f"unknown catalog kind {kind!r}"
     raise ValueError(msg)
@@ -80,7 +88,7 @@ def install() -> None:
     set_iceberg_catalog_resolver(resolve)
 
 
-class _VendingCatalog:
+class _VendingCatalog(_CatalogBase):
     """Mixed in front of a PyIceberg catalog class.
 
     The properties only locate the catalog, so `type(c)(c.name, **c.properties)`
@@ -88,13 +96,10 @@ class _VendingCatalog:
     catalogs, makes a request, runs on first use of what it sets.
     """
 
-    name: str
-    properties: dict[str, Any]
-
     def __init__(self, name: str, **properties: Any) -> None:
         from pyiceberg.catalog import Catalog
 
-        Catalog.__init__(self, name, **properties)  # type: ignore[arg-type]
+        Catalog.__init__(self, name, **properties)
         self._connect_lock = threading.RLock()
         self._connected = False
 
@@ -119,14 +124,26 @@ class _VendingCatalog:
 
     def _connect(self) -> None:
         name = self.name
-        properties = {
-            **self.properties,
-            "botocore_session": _botocore_session(name),
-        }
-        super().__init__(name, **properties)  # type: ignore[call-arg]
+        located = self.properties
+        properties = {**located, "botocore_session": _botocore_session(name)}
+        try:
+            super().__init__(name, **properties)
+        except BaseException:
+            # The parent assigns the properties before it connects, and the session
+            # in them can't be pickled.
+            self.properties = located
+            raise
         # Keeps the configuration a REST server merged in out of the pickled properties.
         self.properties = _without_credential_overrides(self.properties)
         self.properties.pop("botocore_session", None)
+
+    # Only the REST parent calls this, and `requests` has no connect timeout of its own.
+    def _create_session(self) -> Any:
+        session = super()._create_session()  # type: ignore[misc]  # ty: ignore[missing-attribute]
+        session.request = functools.partial(
+            session.request, timeout=(_CONNECT_TIMEOUT_S, None)
+        )
+        return session
 
     def load_credentials(self, identifier: Any, location: str) -> dict[str, str]:  # noqa: ARG002
         return _fetch(self.name)
@@ -136,7 +153,7 @@ class _VendingCatalog:
     def _load_file_io(self, properties: Any = None, location: str | None = None) -> Any:
         vended = _fetch(self.name)
         properties = _without_credential_overrides(properties or {})
-        return super()._load_file_io({**properties, **vended}, location)  # type: ignore[misc]
+        return super()._load_file_io({**properties, **vended}, location)
 
 
 # Properties a table or catalog server could set to make Polars read with the node's
@@ -194,6 +211,7 @@ def _rebuild(cls: type, name: str, properties: dict[str, str]) -> Any:
 def _botocore_session(catalog_name: str) -> Any:
     """A botocore session whose only credentials are those vended for the catalog."""
     import botocore.session
+    from botocore.config import Config
     from botocore.credentials import (
         CredentialProvider,
         CredentialResolver,
@@ -225,7 +243,30 @@ def _botocore_session(catalog_name: str) -> Any:
     session = botocore.session.Session()
     # Replaces the default chain, so a catalog never signs with the node's own role.
     session.register_component("credential_provider", CredentialResolver([Vended()]))
+    session.set_default_client_config(Config(connect_timeout=_CONNECT_TIMEOUT_S))
+    session.register("needs-retry.glue", _give_up_when_unreachable)
     return session
+
+
+# A node that can't reach the catalog, such as a serverless cluster in another region,
+# gets no answer at all, and with botocore's 60 s connect timeout and PyIceberg's 10
+# retries a planning task waited 11 minutes before failing. AWS answers a connect
+# within milliseconds. Glue gets fewer attempts only for failed connects, as its
+# retries are also what rides out throttling. An S3 Tables catalog has one count for
+# every kind of retry.
+_CONNECT_TIMEOUT_S = 5
+_CONNECT_ATTEMPTS = 4
+
+
+# botocore retries when any handler answers with a delay, so a handler can only stop
+# the retries by raising.
+def _give_up_when_unreachable(**event: Any) -> None:
+    from botocore.exceptions import ConnectTimeoutError, EndpointConnectionError
+
+    failure = event.get("caught_exception")
+    unreachable = (ConnectTimeoutError, EndpointConnectionError)
+    if event["attempts"] >= _CONNECT_ATTEMPTS and isinstance(failure, unreachable):
+        raise failure
 
 
 _EXPIRES_AT_MS = "s3.session-token-expires-at-ms"

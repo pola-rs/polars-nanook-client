@@ -1,5 +1,7 @@
+from __future__ import annotations
+
 from enum import Enum
-from typing import Self, final
+from typing import final
 
 import polars_nanook.polars_nanook as pcr
 
@@ -30,7 +32,7 @@ class WorkspaceStatus(Enum):
     """Workspace is deleted."""
 
     @classmethod
-    def _from_api_model(cls, model: pcr.WorkspaceStateModel) -> Self:
+    def _from_api_model(cls, model: pcr.WorkspaceStateModel) -> WorkspaceStatus:
         """Parse API result into a Python object."""
         if model == pcr.WorkspaceStateModel.Uninitialized:
             return cls.Uninitialized

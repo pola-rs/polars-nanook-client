@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-import contextlib
 import difflib
 import inspect
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import polars as pl
 from polars._utils.cloud import prepare_cloud_plan
 from polars.exceptions import ComputeError, InvalidOperationError
 
+import polars_nanook.polars_nanook as pc_core
 from polars_nanook.polars_nanook import PyNumWorkers
 from polars_nanook.query.dst import (
     CallbackDst,
@@ -20,11 +21,6 @@ from polars_nanook.query.dst import (
     ParquetDst,
     TmpDst,
 )
-
-with contextlib.suppress(ImportError):  # Module not available when building docs
-    from pathlib import Path
-
-    import polars_nanook.polars_nanook as pc_core
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -55,7 +51,8 @@ def reject_unexpected_kwargs(
         for param in inspect.signature(func).parameters.values()
         if param.kind is inspect.Parameter.KEYWORD_ONLY
     ]
-    msg = f"{func.__qualname__}() got an unexpected keyword argument {name!r}"
+    qualname = getattr(func, "__qualname__", func)
+    msg = f"{qualname}() got an unexpected keyword argument {name!r}"
     if matches := difflib.get_close_matches(name, keywords, n=1):
         msg += f", did you mean {matches[0]!r}?"
     raise TypeError(msg)
@@ -205,7 +202,8 @@ If you want to:
             credential_provider=None,
         ).attach_sink(lf)
     elif isinstance(dst, TmpDst):
-        if hasattr(lf._ldf, "_node_name") and lf._ldf._node_name() == "SinkMultiple":
+        node_name = getattr(lf._ldf, "_node_name", None)
+        if node_name is not None and node_name() == "SinkMultiple":
             # This is the `pl.collect_all(..., lazy=True)` branch.
             # This uses the sinks in the plan.
             pass

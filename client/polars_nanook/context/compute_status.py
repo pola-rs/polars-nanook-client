@@ -1,5 +1,7 @@
+from __future__ import annotations
+
 from enum import Enum
-from typing import Self, final
+from typing import final
 
 import polars_nanook.polars_nanook as pcr
 
@@ -62,7 +64,7 @@ class ComputeContextStatus(Enum):
         ]
 
     @classmethod
-    def _from_api_model(cls, status: pcr.ComputeStatusModel) -> Self:
+    def _from_api_model(cls, status: pcr.ComputeStatusModel) -> ComputeContextStatus:
         if status == pcr.ComputeStatusModel.Starting:
             return cls.STARTING
         elif status == pcr.ComputeStatusModel.Idle:

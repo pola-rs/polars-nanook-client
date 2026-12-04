@@ -27,6 +27,7 @@ from polars_nanook.workspace import Workspace
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    import builtins
     import io
     from collections.abc import Mapping
     from types import TracebackType
@@ -367,7 +368,7 @@ class ComputeContext(ClientContext, ContextDecorator):
         name: str | None = None,
         cpus: int | None = None,
         memory: int | None = None,
-        cpu_architectures: list[CPUArchitecture] | None = None,
+        cpu_architectures: builtins.list[CPUArchitecture] | None = None,
         instance_type: str | None = None,
         storage: int | None = None,
         cluster_size: int | None = None,
@@ -375,7 +376,7 @@ class ComputeContext(ClientContext, ContextDecorator):
         env_vars: dict[str, str] | None = None,
         connection_mode: ConnectionMode | None = None,
         workspace: str | UUID | Workspace | None = None,
-        labels: list[str] | str | None = None,
+        labels: builtins.list[str] | str | None = None,
         log_level: LogLevel | None = None,
         idle_timeout_mins: int | None = None,
         provider: ComputeProvider | None = None,
@@ -714,7 +715,7 @@ class ComputeContext(ClientContext, ContextDecorator):
     @classmethod
     def list(
         cls, workspace: Workspace | UUID | str
-    ) -> list[tuple[Self, ComputeContextStatus]]:
+    ) -> builtins.list[tuple[Self, ComputeContextStatus]]:
         """List all compute contexts in the workspace and the current status for each.
 
         Parameters
@@ -819,7 +820,7 @@ class ComputeContext(ClientContext, ContextDecorator):
         return self._specs.memory
 
     @property
-    def cpu_architectures(self) -> list[CPUArchitecture] | None:  # type: ignore[valid-type]
+    def cpu_architectures(self) -> builtins.list[CPUArchitecture] | None:
         """The cpu_architectures of the compute context."""
         return (
             [a.as_str() for a in self._specs.cpu_architectures]
@@ -853,7 +854,7 @@ class ComputeContext(ClientContext, ContextDecorator):
         return self._connection_mode.as_str()
 
     @property
-    def labels(self) -> list[str] | None:  # type: ignore[valid-type]
+    def labels(self) -> builtins.list[str] | None:
         """The labels of the compute context."""
         return self._labels
 
@@ -1009,36 +1010,18 @@ def _poll_compute_status_until_started(
 
 
 @traced
-def _connect_direct(
-    compute: ComputeContext,
-    timeout: int = 60,
-    interval: float = 0.5,
-) -> None:
+def _connect_direct(compute: ComputeContext) -> None:
     """Connect to the scheduler directly, skipping the start status.
 
-    The gateway answers while the scheduler is still starting, so requests are
-    retried until `timeout`; once that gives up, fall back to polling the start
-    status, which ends once the control plane marks the cluster started or failed.
+    The gateway answers `Unavailable` while the cluster has no route yet and while
+    its scheduler is still starting; the client retries those requests for about a
+    minute. Once that gives up, fall back to polling the start status, which ends
+    once the control plane marks the cluster started or failed.
     """
-    start = time.time()
-    give_up_at = start + timeout
-    while True:
-        next_deadline = time.time() + interval
-        try:
-            compute._fetch_cluster_info()
-        except RuntimeError as e:
-            logger.debug(
-                "Compute not reachable directly (%d seconds elapsed): %s",
-                time.time() - start,
-                e,
-            )
-        else:
-            compute._last_known_status = ComputeContextStatus.IDLE
-            return
-
-        if time.time() >= give_up_at:
-            logger.debug("Compute not reachable directly, polling status")
-            _poll_compute_status_until_started(compute, start_delay=0, interval=1)
-            return
-        # Behavior is like tokio::time::Interval with MissedTickBehavior::Delay
-        time.sleep(max(next_deadline - time.time(), 0.0))
+    try:
+        compute._fetch_cluster_info()
+    except RuntimeError as e:
+        logger.debug("Compute not reachable directly, polling status: %s", e)
+        _poll_compute_status_until_started(compute, start_delay=0, interval=1)
+    else:
+        compute._last_known_status = ComputeContextStatus.IDLE
