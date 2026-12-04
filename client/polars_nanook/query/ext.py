@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
     import deltalake
     import pyiceberg.catalog
+    import pyiceberg.table
     from polars import DataFrame, QueryOptFlags
     from polars._typing import (
         ArrowSchemaExportable,
@@ -2049,8 +2050,10 @@ class ExecuteRemote:
         )
 
 
+# The first parameter is `self`, as in polars' method, because type checkers only
+# accept the assignment below when the parameter names match.
 def _lf_remote(
-    lf: pl.LazyFrame,
+    self: pl.LazyFrame,
     context: ClientContext | None = None,
     *,
     plan_type: PlanTypePreference = "dot",
@@ -2060,7 +2063,7 @@ def _lf_remote(
     scaling_mode: ScalingMode = "auto",
 ) -> LazyFrameRemote:
     return LazyFrameRemote(
-        lf,
+        self,
         context=context,
         plan_type=plan_type,
         n_retries=n_retries,
@@ -2077,4 +2080,4 @@ def _lf_remote(
 # work at runtime, but type checkers resolve against polars' signature and reject
 # them. `priority` is in that state: it needs the same parameter (and its
 # docstring entry) added to `LazyFrame.remote` upstream.
-pl.LazyFrame.remote = _lf_remote  # type: ignore[method-assign, assignment]
+pl.LazyFrame.remote = _lf_remote  # type: ignore[method-assign]

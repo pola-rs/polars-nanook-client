@@ -33,6 +33,7 @@ else:
     from typing_extensions import deprecated
 
 if TYPE_CHECKING:
+    import builtins
     from typing import Self
 
 logger = logging.getLogger(__name__)
@@ -212,10 +213,10 @@ class Workspace:
     def _parse(
         cls,
         workspace: str | Workspace | UUID | None,
-    ) -> Self:
+    ) -> Workspace:
         """Create a Workspace based on generic user input."""
         if isinstance(workspace, Workspace):
-            return workspace  # type: ignore[return-value]
+            return workspace
         elif isinstance(workspace, str):
             return cls(name=workspace)
         elif isinstance(workspace, UUID):
@@ -573,7 +574,7 @@ class Workspace:
         self.connect_provider(provider_type, verify=verify)
 
     @classmethod
-    def list(cls, name: str | None = None) -> list[Workspace]:
+    def list(cls, name: str | None = None) -> builtins.list[Workspace]:
         """List all workspaces the user has access to.
 
         Parameters

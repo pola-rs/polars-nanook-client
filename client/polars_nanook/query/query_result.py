@@ -606,7 +606,7 @@ def raise_query_errors(errors: list[str]) -> None:
     if not errors:
         return
 
-    parsed_errors = {}  # type: ignore[var-annotated]
+    parsed_errors: dict[str, list[BaseException]] = {}
 
     # Deduplicate the errors, by converting to set.
     for err in set(errors):
@@ -645,14 +645,14 @@ def raise_query_errors(errors: list[str]) -> None:
 
 def is_ipython() -> bool:
     try:
-        get_ipython()  # type: ignore[name-defined]
+        get_ipython()  # type: ignore[name-defined]  # ty: ignore[unresolved-reference]
     except NameError:
         return False
     else:
         return True
 
 
-class QueryError(BaseExceptionGroup[PolarsError]):
+class QueryError(BaseExceptionGroup[BaseException]):
     def __str__(self) -> str:
         if is_ipython() and not getattr(self, "_is_recursive", False):
             import traceback

@@ -7,14 +7,7 @@ import typing
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Literal, overload
 
-import polars as pl
-
-try:
-    from IPython.display import HTML, clear_output, display
-
-    _IPYTHON_AVAILABLE = True
-except ImportError:
-    _IPYTHON_AVAILABLE = False
+from polars._utils.various import _in_notebook, display_dot_graph
 
 # needed for eval
 from polars.exceptions import (  # noqa: F401
@@ -403,7 +396,7 @@ class DirectQuery(InProgressQueryRemote):
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return pl._utils.various.display_dot_graph(
+            return display_dot_graph(
                 dot=dot,
                 show=show,
                 output_path=output_path,
@@ -500,7 +493,7 @@ class SpinnerRepr:
         self.label = f"computing query: {query_id}"
         self._done = False
         self._thread: None | threading.Thread = None
-        self._notebook = _IPYTHON_AVAILABLE and pl._utils.various._in_notebook()
+        self._notebook = _in_notebook()
         self._query_id = query_id
         self._client = client
         self._silent = silent
@@ -517,19 +510,23 @@ class SpinnerRepr:
         if self._thread is not None:
             self._thread.join()
             if self._notebook:
-                clear_output(wait=True)  # type: ignore[no-untyped-call, unused-ignore]
+                from IPython.display import clear_output
+
+                clear_output(wait=True)
             else:
                 print("\r", end=f"query: {self._query_id} done")
 
     def pretty_html(self) -> None:
+        from IPython.display import HTML, clear_output, display
+
         assert self._client is not None
         try:
             while not self._done:
                 detail = QueryDetail._from_inner(
                     self._client.get_query_details(self._query_id)
                 )
-                clear_output(wait=True)  # type: ignore[no-untyped-call, unused-ignore]
-                display(HTML(detail._repr_html_()))  # type: ignore[no-untyped-call, unused-ignore]
+                clear_output(wait=True)
+                display(HTML(detail._repr_html_()))
                 time.sleep(0.5)
         except RuntimeError:
             # cannot access observatory
@@ -577,5 +574,5 @@ class SpinnerRepr:
     def __enter__(self) -> SpinnerRepr:
         return self.start()
 
-    def __exit__(self, *args) -> None:  # type: ignore[no-untyped-def]
+    def __exit__(self, *args: object) -> None:
         self.stop()

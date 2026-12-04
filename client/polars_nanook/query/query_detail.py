@@ -105,7 +105,7 @@ class QueryDetail:
             id=inner.id,
             user_name=inner.user_name,
             status=inner.status,
-            request_time=_parse_dt(inner.request_time),  # type: ignore[arg-type]
+            request_time=datetime.fromisoformat(inner.request_time),
             start_time=_parse_dt(inner.start_time),
             end_time=_parse_dt(inner.end_time),
             query_plan_timing=QueryPlanTiming._from_inner(inner.query_plan_timing),

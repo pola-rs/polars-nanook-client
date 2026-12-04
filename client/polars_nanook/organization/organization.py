@@ -7,6 +7,7 @@ from polars_nanook import constants
 from polars_nanook.exceptions import OrganizationResolveError
 
 if TYPE_CHECKING:
+    import builtins
     from typing import Self
 
     import polars_nanook.polars_nanook as pcr
@@ -95,10 +96,10 @@ class Organization:
     def _parse(
         cls,
         organization: str | Organization | UUID | None,
-    ) -> Self:
+    ) -> Organization:
         """Create a Workspace based on generic user input."""
         if isinstance(organization, Organization):
-            return organization  # type: ignore[return-value]
+            return organization
         elif isinstance(organization, str):
             return cls(name=organization)
         elif isinstance(organization, UUID):
@@ -183,7 +184,7 @@ class Organization:
         return cls._from_api_model(organization)
 
     @classmethod
-    def list(cls, name: str | None = None) -> list[Organization]:
+    def list(cls, name: str | None = None) -> builtins.list[Organization]:
         """List all organizations the user has access to.
 
         Parameters

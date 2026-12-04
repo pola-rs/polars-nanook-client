@@ -7,7 +7,9 @@ import os
 import re
 from typing import Any
 
-import sphinx_autosummary_accessors  # type: ignore[import-untyped]
+import sphinx_autosummary_accessors
+from docutils import nodes
+from sphinx import addnodes
 
 # -- Project information -----------------------------------------------------
 
@@ -122,6 +124,10 @@ html_theme_options = {
             "name": "User guide",
             "url": "/",
         },
+        {
+            "name": "Polars API reference",
+            "url": "https://docs.pola.rs/api/python/stable/reference/index.html",
+        },
     ],
     "icon_links": [
         {
@@ -211,7 +217,18 @@ def process_signature(
     )
 
 
+def _unqualify_builtins(app: Any, doctree: Any) -> None:  # noqa: ARG001
+    # Classes with a `list` method annotate the builtin as `builtins.list`.
+    # Show and link it as `list`.
+    for node in doctree.findall(addnodes.pending_xref):
+        target = node.get("reftarget", "")
+        if node.get("refdomain") == "py" and target.startswith("builtins."):
+            node["reftarget"] = target.removeprefix("builtins.")
+            node.children[:] = [nodes.Text(node["reftarget"])]
+
+
 def setup(app: Any) -> None:
     # TODO: a handful of methods do not seem to trigger the event for
     #  some reason (possibly @overloads?) - investigate further...
     app.connect("autodoc-process-signature", process_signature)
+    app.connect("doctree-read", _unqualify_builtins)

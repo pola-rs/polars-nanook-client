@@ -60,25 +60,28 @@ cache-keys = [
 ]
 
 [tool.mypy]
-mypy_path = "$MYPY_CONFIG_FILE_DIR/polars-cloud-wrapper"
-files = ["$MYPY_CONFIG_FILE_DIR/polars_nanook", "$MYPY_CONFIG_FILE_DIR/tests"]
+files = ["$MYPY_CONFIG_FILE_DIR/polars_nanook"]
 exclude = ["^.+_pb2(_grpc)?\\.py(i)?$"]
 strict = true
 enable_error_code = ["redundant-expr", "truthy-bool", "ignore-without-code"]
+# IPython ships `py.typed`, but most of its functions are unannotated
+untyped_calls_exclude = ["IPython"]
 
 [[tool.mypy.overrides]]
-module = ["polars_nanook.polars_nanook", "IPython.display"]
+module = ["polars_nanook.polars_nanook"]
 ignore_missing_imports = true
 
-[[tool.mypy.overrides]]
-module = ["tests.*"]
-warn_return_any = false
+# The client is developed in the workspace's environment, see ../pyproject.toml
+[tool.pyright]
+include = ["polars_nanook"]
+venvPath = ".."
+venv = ".venv"
+
+[tool.pyrefly]
+project-includes = ["polars_nanook"]
+python-interpreter-path = "../.venv/bin/python"
 
 [tool.pytest.ini_options]
-filterwarnings = [
-  # the dev env installs the `polars-cloud` wrapper until polars imports `polars_nanook`
-  "ignore:`polars[-_]cloud` is renamed:FutureWarning",
-]
 addopts = [
   "--tb=short",
   "--strict-config",
