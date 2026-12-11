@@ -278,7 +278,8 @@ class ComputeContext(ClientContext, ContextDecorator):
         Override the log level of the context for debug purposes.
     idle_timeout_mins
         How many minutes a cluster can be idle before it will be automatically killed.
-        The minimum is 10 minutes, by default it is set to 1 hour.
+        The minimum is 10 minutes. Defaults to the workspace's idle timeout for the
+        provider.
     provider : {'aws', 'serverless'}
         Where Polars Nanook provisions the compute context.
         - aws: in the workspace's connected AWS account.

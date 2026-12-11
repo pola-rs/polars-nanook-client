@@ -9,8 +9,6 @@ use uuid::Uuid;
 use crate::entry::EnterRustExt;
 use crate::wrapped_client::WrappedAPIClient;
 
-/// The catalog entry and FileIO properties, keyed as the compute plane's executor hands them to
-/// `aws_catalog.py`, so the same resolver code runs on both.
 fn into_entry_and_properties<'py>(
     py: Python<'py>,
     credentials: CatalogCredentialsModel,
@@ -47,7 +45,6 @@ fn into_entry_and_properties<'py>(
 
 #[pymethods]
 impl WrappedAPIClient {
-    /// The `(entry, properties)` pair `pc_catalog_credentials.fetch` returns on a cluster.
     pub fn get_catalog_credentials(
         &self,
         py: Python,

@@ -24,7 +24,7 @@ use polars_axum_models::{
     ComputeStatusModel, DBCPUArchitectureModel, DBClusterModeModel, DeleteWorkspaceModel,
     FileTypeModel, LogLevelModel, ManifestModel, OrganizationModel, OrganizationPlanModel,
     OrganizationSubscriptionStateModel, OrganizationTierModel, QueryEngineModel,
-    QueryExecuteUntilModel, QueryHostModel, QueryModel, QueryStateTimingModel,
+    QueryExecuteUntilModel, QueryHostModel, QueryModel, QueryShareModel, QueryStateTimingModel,
     QueryStatusCodeModel, QueryTypeModel, QueryWithStateTimingAndResultModel, ResultModel,
     StatusModel, TerminationModel, TerminationReasonModel, UserModel, WorkspaceAPITokenModel,
     WorkspaceApiTokenWithNameModel, WorkspaceAwsConnectionModel, WorkspaceAwsStackModel,
@@ -108,6 +108,7 @@ fn polars_nanook(py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<QueryModel>()?;
     m.add_class::<QueryPlanTimingPy>()?;
     m.add_class::<QueryPlansPy>()?;
+    m.add_class::<QueryShareModel>()?;
     m.add_class::<QueryStateTimingModel>()?;
     m.add_class::<QueryStatusCodeModel>()?;
     m.add_class::<QueryTypeModel>()?;

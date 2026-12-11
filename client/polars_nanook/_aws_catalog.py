@@ -7,13 +7,16 @@ An entry has ``kind`` (``"glue"`` or ``"s3_tables"``), ``region``, and the Glue
 from __future__ import annotations
 
 import functools
-import importlib
 import threading
 import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
+from polars_nanook import constants
+
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from pyiceberg.catalog import Catalog
 
     # Type checkers see the PyIceberg catalog that `_VendingCatalog` is mixed in
@@ -27,28 +30,30 @@ def catalog_properties(entry: dict[str, str]) -> dict[str, str]:
     """The PyIceberg properties that locate the catalog `entry` describes."""
     kind = entry["kind"]
     region = entry["region"]
+    # Both speak Iceberg REST, as they do through a cluster's scheduler.
     if kind == "glue":
-        properties = {"glue.region": region}
-        if entry.get("catalog_id"):
-            properties["glue.id"] = entry["catalog_id"]
-        return properties
-    if kind == "s3_tables":
-        return {
-            "uri": f"https://s3tables.{region}.amazonaws.com/iceberg",
-            "warehouse": entry["table_bucket_arn"],
-            "rest.sigv4-enabled": "true",
-            "rest.signing-name": "s3tables",
-            "rest.signing-region": region,
-            "rest.sigv4.max-retries": str(_CONNECT_ATTEMPTS - 1),
-        }
-    msg = f"unknown catalog kind {kind!r}"
-    raise ValueError(msg)
+        service, warehouse = "glue", entry.get("catalog_id")
+    elif kind == "s3_tables":
+        service, warehouse = "s3tables", entry["table_bucket_arn"]
+    else:
+        msg = f"unknown catalog kind {kind!r}"
+        raise ValueError(msg)
+    properties = {
+        "uri": f"https://{service}.{region}.amazonaws.com/iceberg",
+        "rest.sigv4-enabled": "true",
+        "rest.signing-name": service,
+        "rest.signing-region": region,
+        "rest.sigv4.max-retries": str(_CONNECT_ATTEMPTS - 1),
+    }
+    if warehouse:
+        properties["warehouse"] = warehouse
+    return properties
 
 
 def connected_catalog(name: str, entry: dict[str, str]) -> Catalog:
     """The catalog named `name` that `entry` describes, with vended credentials."""
     properties = {**catalog_properties(entry), "client.region": entry["region"]}
-    return _connected_class(_CLASS_BY_KIND[entry["kind"]])(name, **properties)
+    return _connected_class()(name, **properties)
 
 
 # A connected catalog's clients sign with the keys it connected with until those
@@ -58,9 +63,9 @@ _catalogs_lock = threading.Lock()
 
 
 def resolve(name: str) -> Catalog:
-    """The connected catalog named `name`, as the scheduler has it now.
+    """The connected catalog named `name`, as Polars Nanook has it now.
 
-    The scheduler is asked each time, so a disconnected catalog is refused and a
+    Polars Nanook is asked each time, so a disconnected catalog is refused and a
     moved one is picked up. The catalog object and its clients are reused while the
     location and the vended key stay the same. The credentials that come with the
     answer are kept, so loading a table right after doesn't ask again.
@@ -82,12 +87,6 @@ def resolve(name: str) -> Catalog:
         return catalog
 
 
-def install() -> None:
-    from polars.io.iceberg._catalog_resolver import set_iceberg_catalog_resolver
-
-    set_iceberg_catalog_resolver(resolve)
-
-
 class _VendingCatalog(_CatalogBase):
     """Mixed in front of a PyIceberg catalog class.
 
@@ -104,8 +103,12 @@ class _VendingCatalog(_CatalogBase):
         self._connected = False
 
     # The PyIceberg-fallback scan pickles its table, and with it `table.catalog`.
+    # Only the name travels: the process that loads it resolves the name with its
+    # own resolver, which on a cluster is the scheduler's catalog proxy.
     def __reduce__(self) -> tuple[Any, ...]:
-        return _rebuild, (type(self), self.name, dict(self.properties))
+        from polars.io.iceberg._catalog_resolver import resolve_catalog
+
+        return resolve_catalog, (self.name,)
 
     def __getattr__(self, name: str) -> Any:
         lock = self.__dict__.get("_connect_lock")
@@ -146,12 +149,11 @@ class _VendingCatalog(_CatalogBase):
         return session
 
     def load_credentials(self, identifier: Any, location: str) -> dict[str, str]:  # noqa: ARG002
-        return _fetch(self.name)
+        return _request(self.name)[1]
 
-    # Every FileIO the parent catalogs build goes through this, including the one
-    # Glue's `load_table` reads the metadata file with.
+    # Every FileIO the parent catalog builds goes through this.
     def _load_file_io(self, properties: Any = None, location: str | None = None) -> Any:
-        vended = _fetch(self.name)
+        vended = _request(self.name)[1]
         properties = _without_credential_overrides(properties or {})
         return super()._load_file_io({**properties, **vended}, location)
 
@@ -204,14 +206,9 @@ def _without_credential_overrides(properties: Any) -> dict[str, Any]:
     }
 
 
-def _rebuild(cls: type, name: str, properties: dict[str, str]) -> Any:
-    return cls(name, **properties)
-
-
 def _botocore_session(catalog_name: str) -> Any:
     """A botocore session whose only credentials are those vended for the catalog."""
     import botocore.session
-    from botocore.config import Config
     from botocore.credentials import (
         CredentialProvider,
         CredentialResolver,
@@ -220,7 +217,7 @@ def _botocore_session(catalog_name: str) -> Any:
     from pyiceberg.io import S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_SESSION_TOKEN
 
     def refresh() -> dict[str, Any]:
-        vended = _fetch(catalog_name)
+        vended = _request(catalog_name)[1]
         expires_at_ms = vended.get(_EXPIRES_AT_MS)
         expiry_time = (
             datetime.fromtimestamp(int(expires_at_ms) / 1000, UTC)
@@ -243,95 +240,104 @@ def _botocore_session(catalog_name: str) -> Any:
     session = botocore.session.Session()
     # Replaces the default chain, so a catalog never signs with the node's own role.
     session.register_component("credential_provider", CredentialResolver([Vended()]))
-    session.set_default_client_config(Config(connect_timeout=_CONNECT_TIMEOUT_S))
-    session.register("needs-retry.glue", _give_up_when_unreachable)
     return session
 
 
-# A node that can't reach the catalog, such as a serverless cluster in another region,
-# gets no answer at all, and with botocore's 60 s connect timeout and PyIceberg's 10
-# retries a planning task waited 11 minutes before failing. AWS answers a connect
-# within milliseconds. Glue gets fewer attempts only for failed connects, as its
-# retries are also what rides out throttling. An S3 Tables catalog has one count for
-# every kind of retry.
+# A machine that can't reach the catalog gets no answer at all, and with PyIceberg's
+# 10 retries and no connect timeout a planning task waited 11 minutes before failing.
+# AWS answers a connect within milliseconds.
 _CONNECT_TIMEOUT_S = 5
 _CONNECT_ATTEMPTS = 4
 
 
-# botocore retries when any handler answers with a delay, so a handler can only stop
-# the retries by raising.
-def _give_up_when_unreachable(**event: Any) -> None:
-    from botocore.exceptions import ConnectTimeoutError, EndpointConnectionError
-
-    failure = event.get("caught_exception")
-    unreachable = (ConnectTimeoutError, EndpointConnectionError)
-    if event["attempts"] >= _CONNECT_ATTEMPTS and isinstance(failure, unreachable):
-        raise failure
-
-
 _EXPIRES_AT_MS = "s3.session-token-expires-at-ms"
 
-# Reused while they outlast the scheduler's refresh margin, so a FileIO never gets
-# shorter-lived keys than a fetch would, and botocore's refreshes within 15 minutes of
-# expiry stay local. Credentials without an expiry are fetched every time.
+
+_bind_lock = threading.Lock()
+_workspace_id: UUID | None = None
+
+
+def bind(workspace_id: UUID) -> None:
+    """Resolve catalog names in this process against one workspace."""
+    global _workspace_id
+    with _bind_lock:
+        if _workspace_id is not None and _workspace_id != workspace_id:
+            msg = (
+                f"catalog names already resolve against workspace {_workspace_id} "
+                "in this process"
+            )
+            raise ValueError(msg)
+        _workspace_id = workspace_id
+
+
+# The location each catalog name first resolved to in this process. A query's sink
+# resolves its catalog again to commit, so a catalog moved in between would get the
+# files written to its old location. A cluster pins per query; a local session is
+# cheap to restart.
+_pinned: dict[str, dict[str, str]] = {}
+_pinned_lock = threading.Lock()
+
+# Nanook assumes the catalog's role afresh for every request, so each answer has new
+# keys, and a new catalog and clients are built whenever the keys change. An answer
+# is reused until it nears expiry, as a cluster's scheduler does.
 _REUSE_MARGIN_S = 10 * 60
-_fetched: dict[str, tuple[dict[str, str], float]] = {}
-_fetched_lock = threading.Lock()
-
-
-def _fetch(catalog_name: str) -> dict[str, str]:
-    with _fetched_lock:
-        cached = _fetched.get(catalog_name)
-    if cached is not None and time.time() < cached[1] - _REUSE_MARGIN_S:
-        return dict(cached[0])
-    return _request(catalog_name)[1]
+_vended: dict[str, tuple[dict[str, str], dict[str, str], float]] = {}
+_vended_lock = threading.Lock()
 
 
 def _request(catalog_name: str) -> tuple[dict[str, str], dict[str, str]]:
-    from pc_catalog_credentials import fetch  # type: ignore[import-not-found]
+    """The catalog's entry and its vended FileIO properties, from Polars Nanook."""
     from polars.exceptions import ComputeError
 
+    assert _workspace_id is not None
+    with _vended_lock:
+        vended = _vended.get(catalog_name)
+    if vended is not None and time.time() < vended[2] - _REUSE_MARGIN_S:
+        return dict(vended[0]), dict(vended[1])
     try:
-        entry, properties = fetch(catalog_name)
-    except RuntimeError as e:
+        entry, properties = constants.API_CLIENT.get_catalog_credentials(
+            _workspace_id, catalog_name
+        )
+    except Exception as e:
         msg = f'could not get credentials for catalog "{catalog_name}": {e}'
         raise ComputeError(msg) from e
+    with _pinned_lock:
+        pinned = _pinned.setdefault(catalog_name, dict(entry))
+    if pinned != entry:
+        msg = (
+            f'catalog "{catalog_name}" was moved after this Python session first used'
+            " it; restart the session to use its new location"
+        )
+        raise ComputeError(msg)
     if (expires_at_ms := properties.get(_EXPIRES_AT_MS)) is not None:
-        with _fetched_lock:
-            _fetched[catalog_name] = (dict(properties), int(expires_at_ms) / 1000)
+        with _vended_lock:
+            _vended[catalog_name] = (
+                dict(entry),
+                dict(properties),
+                int(expires_at_ms) / 1000,
+            )
     return entry, properties
 
 
-_CONNECTED_CLASSES = {
-    "ConnectedGlueCatalog": ("pyiceberg.catalog.glue", "GlueCatalog"),
-    "ConnectedS3TablesCatalog": ("pyiceberg.catalog.rest", "RestCatalog"),
-}
-_CLASS_BY_KIND = {
-    "glue": "ConnectedGlueCatalog",
-    "s3_tables": "ConnectedS3TablesCatalog",
-}
+_CLASS_NAME = "ConnectedRestCatalog"
 
 
-def _connected_class(name: str) -> type[Catalog]:
-    if (cls := globals().get(name)) is None:
-        module, parent = _CONNECTED_CLASSES[name]
-        # Threads racing on first use must all get the published class: pickle
-        # refuses an instance whose class isn't the one the module attribute names.
+# Created on first use, as it subclasses PyIceberg's, which images without the
+# `pyiceberg` extra lack. Published on the module, as Polars rebuilds a catalog from
+# its class's module and name.
+def _connected_class() -> type[Catalog]:
+    if (cls := globals().get(_CLASS_NAME)) is None:
+        from pyiceberg.catalog.rest import RestCatalog
+
         cls = globals().setdefault(
-            name,
-            type(
-                name,
-                (_VendingCatalog, getattr(importlib.import_module(module), parent)),
-                {"__module__": __name__},
-            ),
+            _CLASS_NAME,
+            type(_CLASS_NAME, (_VendingCatalog, RestCatalog), {"__module__": __name__}),
         )
     return cast("type[Catalog]", cls)
 
 
 def __getattr__(name: str) -> Any:
-    # The classes subclass PyIceberg's, which images without the `pyiceberg` extra
-    # lack, so they are created on first use.
-    if name not in _CONNECTED_CLASSES:
+    if name != _CLASS_NAME:
         msg = f"module {__name__!r} has no attribute {name!r}"
         raise AttributeError(msg)
-    return _connected_class(name)
+    return _connected_class()

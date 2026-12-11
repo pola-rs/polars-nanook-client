@@ -200,6 +200,7 @@ impl From<QuerySettings> for proto::QuerySettings {
             sink_options: value.sink_options,
             priority: value.priority,
             execute_until: proto::ExecuteUntil::from(value.execute_until).into(),
+            gpu_raise_on_fail: value.gpu_raise_on_fail,
         }
     }
 }
@@ -228,6 +229,7 @@ impl TryFrom<proto::QuerySettings> for QuerySettings {
             sink_options: value.sink_options,
             priority: value.priority,
             execute_until,
+            gpu_raise_on_fail: value.gpu_raise_on_fail,
         })
     }
 }
@@ -547,6 +549,9 @@ pub struct QuerySettings {
     /// priority keep submission order.
     pub priority: i32,
     pub execute_until: ExecuteUntil,
+    /// For a GPU query: fail when cudf-polars cannot run it, rather than run
+    /// it on the CPU.
+    pub gpu_raise_on_fail: bool,
 }
 
 impl QuerySettings {

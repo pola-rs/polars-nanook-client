@@ -265,8 +265,9 @@ If you want to:
         raise ValueError(msg)
 
     py_num_workers = PyNumWorkers(min=min_workers, max=max_workers)
+    engine_name, gpu_raise_on_fail = resolve_engine(engine)
     settings = pc_core.serialize_query_settings(
-        engine=engine,
+        engine=engine_name,
         plan_dot=plan_dot,
         shuffle_opts=shuffle_opts,
         n_retries=n_retries,
@@ -277,6 +278,30 @@ If you want to:
         flight_maintain_order=flight_maintain_order,
         priority=priority,
         execute_until=execute_until,
+        gpu_raise_on_fail=gpu_raise_on_fail,
     )
 
     return plan, settings
+
+
+def resolve_engine(engine: Engine) -> tuple[str, bool]:
+    """The engine's name, and whether a GPU query cudf-polars cannot run fails.
+
+    As polars' own GPU engine does, a GPU query falls back to the CPU unless
+    it is run with `pl.GPUEngine(raise_on_fail=True)`.
+    """
+    if isinstance(engine, pl.GPUEngine):
+        # The cluster decides the devices, memory and executor of its ranks.
+        ignored = sorted(engine.config.keys() - {"raise_on_fail"})
+        if engine.device is not None:
+            ignored.append("device")
+        if engine.memory_resource is not None:
+            ignored.append("memory_resource")
+        if ignored:
+            msg = (
+                f"a remote GPU query takes only `raise_on_fail` of `pl.GPUEngine`, "
+                f"not {', '.join(ignored)}"
+            )
+            raise ValueError(msg)
+        return "gpu", bool(engine.config.get("raise_on_fail", False))
+    return engine, False

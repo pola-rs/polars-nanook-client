@@ -168,12 +168,14 @@ def spawn_many(
 
         1. The compute context cache. This contains the last `Compute` context created.
         2. The default compute context stored in the user profile.
-    engine : {'auto', 'streaming', 'in-memory', 'gpu'}
+    engine : {'auto', 'streaming', 'in-memory', 'gpu'} or GPUEngine
         Execute the engine that will execute the query.
         Setting the engine to GPU requires the compute cluster to have access to GPUs.
         If it does not, the query will fail.
         A GPU query has to write its result to a directory. Writing a single
         file and collecting the result are not supported yet.
+        A GPU query that cudf-polars cannot run runs on the CPU instead, unless
+        the engine is `pl.GPUEngine(raise_on_fail=True)`.
     plan_type: {"dot", "plain"}
         Which output format the logical plan is preferred in.
     labels
@@ -291,12 +293,14 @@ def spawn_many_blocking(
 
         1. The compute context cache. This contains the last `Compute` context created.
         2. The default compute context stored in the user profile.
-    engine : {'auto', 'streaming', 'in-memory', 'gpu'}
+    engine : {'auto', 'streaming', 'in-memory', 'gpu'} or GPUEngine
         Execute the engine that will execute the query.
         Setting the engine to GPU requires the compute cluster to have access to GPUs.
         If it does not, the query will fail.
         A GPU query has to write its result to a directory. Writing a single
         file and collecting the result are not supported yet.
+        A GPU query that cudf-polars cannot run runs on the CPU instead, unless
+        the engine is `pl.GPUEngine(raise_on_fail=True)`.
     plan_type: {"dot", "plain"}
         Which output format the logical plan is preferred in.
     labels
@@ -419,12 +423,14 @@ def spawn(
 
         1. The compute context cache. This contains the last `Compute` context created.
         2. The default compute context stored in the user profile.
-    engine : {'auto', 'streaming', 'in-memory', 'gpu'}
+    engine : {'auto', 'streaming', 'in-memory', 'gpu'} or GPUEngine
         Execute the engine that will execute the query.
         Setting the engine to GPU requires the compute cluster to have access to GPUs.
         If it does not, the query will fail.
         A GPU query has to write its result to a directory. Writing a single
         file and collecting the result are not supported yet.
+        A GPU query that cudf-polars cannot run runs on the CPU instead, unless
+        the engine is `pl.GPUEngine(raise_on_fail=True)`.
     plan_type: {"dot", "plain"}
         Which output format the logical plan is preferred in.
     labels
@@ -655,12 +661,14 @@ def spawn_blocking(
 
         1. The compute context cache. This contains the last `Compute` context created.
         2. The default compute context stored in the user profile.
-    engine : {'auto', 'streaming', 'in-memory', 'gpu'}
+    engine : {'auto', 'streaming', 'in-memory', 'gpu'} or GPUEngine
         Execute the engine that will execute the query.
         Setting the engine to GPU requires the compute cluster to have access to GPUs.
         If it does not, the query will fail.
         A GPU query has to write its result to a directory. Writing a single
         file and collecting the result are not supported yet.
+        A GPU query that cudf-polars cannot run runs on the CPU instead, unless
+        the engine is `pl.GPUEngine(raise_on_fail=True)`.
     plan_type: {"dot", "plain"}
         Which output format the logical plan is preferred in.
     labels

@@ -9,7 +9,7 @@ publish.workspace = true
 # To use a local clone of polars, change the patch section in "compute-plane/Cargo.toml"
 
 [dependencies]
-polars-descriptions = { git = "https://github.com/pola-rs/polars", rev = "22de194cc47523071718f1793c8a7572a8284f02" }
+polars-descriptions = { git = "https://github.com/pola-rs/polars", rev = "126c79af79a119f42caac0d429f67b27197e9a35" }
 
 [lints]
 workspace = true

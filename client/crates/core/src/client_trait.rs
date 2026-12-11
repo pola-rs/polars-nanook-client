@@ -7,14 +7,14 @@ use async_trait::async_trait;
 use mockall::automock;
 use polars_axum_models::{
     CatalogCredentialsModel, ComputeClusterNodeInfoModel, ComputeClusterPublicInfoModel,
-    ComputeModel, DeleteWorkspaceModel, GetClusterFilterArgs, GetQueryArgs, ManifestModel,
-    ManifestQueryArgs, OrganizationCreateArgs, OrganizationModel, QueryFailedArgs, QueryModel,
-    QueryStartedArgs, QueryUpdateArgs, QueryWithStateTimingAndResultModel,
-    RegisterComputeClusterManifestArgs, StartComputeClusterArgs, StartComputeClusterManifestArgs,
-    UserModel, WorkSpaceArgs, WorkSpaceTokenBodyArgs, WorkspaceAPITokenModel,
-    WorkspaceApiTokenWithNameModel, WorkspaceAwsConnectionModel, WorkspaceAwsStackModel,
-    WorkspaceClusterDefaultsModel, WorkspaceModel, WorkspaceProvidersModel, WorkspaceSetupUrlModel,
-    WorkspaceWithUrlModel,
+    ComputeModel, CreateQueryShareArgs, DeleteWorkspaceModel, GetClusterFilterArgs, GetQueryArgs,
+    ManifestModel, ManifestQueryArgs, OrganizationCreateArgs, OrganizationModel, QueryFailedArgs,
+    QueryModel, QueryShareModel, QueryStartedArgs, QueryUpdateArgs,
+    QueryWithStateTimingAndResultModel, RegisterComputeClusterManifestArgs,
+    StartComputeClusterArgs, StartComputeClusterManifestArgs, UserModel, WorkSpaceArgs,
+    WorkSpaceTokenBodyArgs, WorkspaceAPITokenModel, WorkspaceApiTokenWithNameModel,
+    WorkspaceAwsConnectionModel, WorkspaceAwsStackModel, WorkspaceClusterDefaultsModel,
+    WorkspaceModel, WorkspaceProvidersModel, WorkspaceSetupUrlModel, WorkspaceWithUrlModel,
 };
 use uuid::Uuid;
 
@@ -171,6 +171,23 @@ pub trait ControlPlaneClient: Send + Sync {
         workspace_id: Uuid,
         filters: GetQueryArgs,
     ) -> Result<Vec<QueryModel>, ApiError>;
+    async fn create_shared_query(
+        &self,
+        workspace_id: Uuid,
+        query_id: Uuid,
+        params: CreateQueryShareArgs,
+    ) -> Result<QueryShareModel, ApiError>;
+    async fn get_shared_queries(
+        &self,
+        workspace_id: Uuid,
+        query_id: Uuid,
+    ) -> Result<Vec<QueryShareModel>, ApiError>;
+    async fn delete_shared_query(
+        &self,
+        workspace_id: Uuid,
+        query_id: Uuid,
+        share_id: Uuid,
+    ) -> Result<(), ApiError>;
 
     // --- Cloud-export observability ingest ---
     async fn observe_query_started(
