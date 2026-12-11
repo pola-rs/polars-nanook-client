@@ -62,6 +62,7 @@ __all__ = [
     "QueryModel",
     "QueryPlanTimingPy",
     "QueryPlansPy",
+    "QueryShareModel",
     "QueryStateTimingModel",
     "QueryStatusCodeModel",
     "QueryTypeModel",
@@ -124,6 +125,7 @@ def serialize_query_settings(
     flight_maintain_order: bool | None,
     priority: int,
     execute_until: str = "execute",
+    gpu_raise_on_fail: bool = False,
 ) -> PyQuerySettings: ...
 
 @final
@@ -263,6 +265,20 @@ class WorkspaceClusterDefaultsModel:
 
     cluster_size: int
     """Number of compute nodes."""
+
+@final
+class QueryShareModel:
+    """A share link of a query."""
+
+    id: UUID
+    workspace_id: UUID
+    query_id: UUID
+    created_by: UUID
+    created_at: datetime
+    updated_at: datetime
+    expires_at: datetime | None
+    token: str
+    url: str
 
 @final
 class QueryModel:
@@ -579,7 +595,15 @@ class ComputeModel:
     """Termination settings, if applicable."""
 
     gc_inactive_hours: int
-    """Number of hours before garbage collection of inactive instances."""
+    """Backstop: hours without a new query after which the cluster is stopped,
+    even if a query is still running. See `idle_timeout_mins` for the regular
+    idle timeout."""
+
+    idle_timeout_mins: int | None
+    """Minutes the cluster may sit without running queries before it is stopped.
+    Set when the cluster starts, from the requested timeout or the workspace's
+    default for the provider. `None` for on-prem clusters, which aren't stopped
+    when idle, and for clusters that stopped before this was recorded."""
 
     request_time: datetime
     """Timestamp when the compute cluster was requested."""
@@ -1073,6 +1097,15 @@ class ApiClient:
     ) -> QueryWithStateTimingAndResultModel: ...
     def cancel_proxy_query(self, workspace_id: UUID, query_id: UUID) -> None: ...
     def get_queries(self, workspace_id: UUID) -> list[QueryModel]: ...
+    def create_shared_query(
+        self, workspace_id: UUID, query_id: UUID, expires_at: datetime | None = None
+    ) -> QueryShareModel: ...
+    def get_shared_queries(
+        self, workspace_id: UUID, query_id: UUID
+    ) -> list[QueryShareModel]: ...
+    def delete_shared_query(
+        self, workspace_id: UUID, query_id: UUID, share_id: UUID
+    ) -> None: ...
 
     # User methods
     def get_user(self) -> UserModel: ...

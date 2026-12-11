@@ -196,6 +196,9 @@ pub struct PyQuerySettings {
     /// Scheduling priority. Higher values are started first.
     pub priority: i32,
     pub execute_until: PyExecuteUntil,
+    /// For a GPU query: fail when cudf-polars cannot run it, rather than run
+    /// it on the CPU.
+    pub gpu_raise_on_fail: bool,
 }
 
 impl From<PyQuerySettings> for QuerySettings {
@@ -216,6 +219,7 @@ impl From<PyQuerySettings> for QuerySettings {
             sink_options: value.sink_options.map(Into::into),
             priority: value.priority,
             execute_until: value.execute_until.into(),
+            gpu_raise_on_fail: value.gpu_raise_on_fail,
         }
     }
 }

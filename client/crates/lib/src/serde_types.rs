@@ -68,7 +68,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for DistributedSettings {
 #[allow(clippy::needless_lifetimes)]
 #[allow(clippy::too_many_arguments)]
 #[pyfunction]
-#[pyo3(signature=(*, engine, plan_dot, shuffle_opts, n_retries, n_workers, distributed_settings, optimization_flags, flight_ttl, flight_maintain_order, priority, execute_until="execute"))]
+#[pyo3(signature=(*, engine, plan_dot, shuffle_opts, n_retries, n_workers, distributed_settings, optimization_flags, flight_ttl, flight_maintain_order, priority, execute_until="execute", gpu_raise_on_fail=false))]
 pub fn serialize_query_settings(
     engine: &str,
     plan_dot: bool,
@@ -81,6 +81,7 @@ pub fn serialize_query_settings(
     flight_maintain_order: Option<bool>,
     priority: i32,
     execute_until: &str,
+    gpu_raise_on_fail: bool,
 ) -> PyResult<PyQuerySettings> {
     let query_type = match distributed_settings {
         None => PyQueryType::Single(),
@@ -136,6 +137,7 @@ pub fn serialize_query_settings(
         sink_options,
         priority,
         execute_until,
+        gpu_raise_on_fail,
     };
 
     Ok(settings)

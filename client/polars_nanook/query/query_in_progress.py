@@ -31,9 +31,11 @@ from polars_nanook.query.query_detail import QueryDetail
 from polars_nanook.query.query_info import QueryInfo
 from polars_nanook.query.query_result import new_query_result
 from polars_nanook.query.query_status import QueryStatus
+from polars_nanook.query.shared_query import DEFAULT_EXPIRES_IN, _share_finished_query
 
 if TYPE_CHECKING:
     import threading
+    from datetime import timedelta
     from pathlib import Path
     from uuid import UUID
 
@@ -44,6 +46,7 @@ if TYPE_CHECKING:
     from polars_nanook.context import ClientContext, ComputeContext
     from polars_nanook.query.dst import Dst
     from polars_nanook.query.query_result import QueryResult
+    from polars_nanook.query.shared_query import SharedQuery
 
 
 class ArrowStreamExportable(typing.Protocol):
@@ -67,6 +70,8 @@ def check_timeout(t0: float, duration: int) -> None:
 # Not to be mistaken with `polars.InProgressQuery` which is local
 class InProgressQueryRemote(ABC):
     """Abstract base class for an in progress remote query."""
+
+    _query_id: UUID
 
     @abstractmethod
     def get_status(self) -> QueryStatus:
@@ -99,6 +104,40 @@ class InProgressQueryRemote(ABC):
     @abstractmethod
     def cancel(self) -> None:
         """Cancel the execution of the query."""
+
+    @abstractmethod
+    def _share_workspace_id(self) -> UUID:
+        """The workspace the query is shared from."""
+
+    @traced
+    def share(
+        self, *, expires_in: timedelta | None = DEFAULT_EXPIRES_IN
+    ) -> SharedQuery:
+        """Create a link that shows the profile of this query to anyone who has it.
+
+        Whoever opens the link needs no account. They see the profile of this
+        query, but not the workspace, its other queries or the data. The query
+        must have finished, also when it failed or was canceled.
+
+        Parameters
+        ----------
+        expires_in
+            How long the link keeps working, at least one hour. `None` makes a
+            link that never expires.
+
+        Examples
+        --------
+        >>> query = lf.remote(ctx).sink_parquet("s3://bucket/out/")
+        >>> query.await_result()
+        >>> query.share().url
+        'https://nanook.pola.rs/portal/share/query?token=...'
+        """
+        if not self.get_status().is_done():
+            msg = "the query has not finished yet; call `await_result()` before sharing it"
+            raise InvalidOperationError(msg)
+        return _share_finished_query(
+            self._share_workspace_id(), self._query_id, expires_in
+        )
 
     @traced
     def _poll_status_until_done(self) -> QueryStatus:
@@ -146,6 +185,7 @@ class ProxyQuery(InProgressQueryRemote):
         result = new_query_result(
             QueryInfo(id=self._query_id, inner=result_raw), status, self._dst
         )
+        result._workspace_id = self._workspace_id
 
         if raise_on_failure and status == QueryStatus.FAILED:
             result.raise_err()
@@ -171,6 +211,9 @@ class ProxyQuery(InProgressQueryRemote):
         constants.API_CLIENT.cancel_proxy_query(
             workspace_id=self._workspace_id, query_id=self._query_id
         )
+
+    def _share_workspace_id(self) -> UUID:
+        return self._workspace_id
 
     def __repr__(self) -> str:
         status = self.get_status()
@@ -302,6 +345,17 @@ class DirectQuery(InProgressQueryRemote):
 
     def delete_result(self) -> None:
         self._client.delete_direct_query_result(self._query_id)
+
+    def _share_workspace_id(self) -> UUID:
+        from polars_nanook.context import ComputeContext
+
+        if isinstance(self._cluster, ComputeContext):
+            return self._cluster.workspace.id
+        msg = (
+            "a query sent with a `ClusterContext` has no known workspace; share it"
+            " with `pn.share_query(query_id, workspace=...)`"
+        )
+        raise InvalidOperationError(msg)
 
     @overload
     def graph(

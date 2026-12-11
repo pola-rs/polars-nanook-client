@@ -17,6 +17,11 @@ from polars_nanook.query.query_result import (
     StageStatistics,
 )
 from polars_nanook.query.query_status import QueryStatus
+from polars_nanook.query.shared_query import (
+    SharedQuery,
+    list_shared_queries,
+    share_query,
+)
 
 __all__ = [
     "CsvDst",
@@ -34,7 +39,10 @@ __all__ = [
     "QueryPlanTiming",
     "QueryResult",
     "QueryStatus",
+    "SharedQuery",
     "StageStatistics",
+    "list_shared_queries",
+    "share_query",
     "spawn",
     "spawn_blocking",
     "spawn_many",

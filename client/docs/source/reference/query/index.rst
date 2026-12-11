@@ -9,6 +9,7 @@ This section contains query related objects and functions.
 
    lazyframe_remote
    spawn
+   shared_query
    result/index
    destination/index
 

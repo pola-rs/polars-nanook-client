@@ -435,6 +435,7 @@ pub struct ComputeModel {
     pub cluster_size: u32,
     pub termination: Option<TerminationModel>,
     pub gc_inactive_hours: i32,
+    pub idle_timeout_mins: Option<i32>,
     pub request_time: DateTime<Utc>,
     pub mode: DBClusterModeModel,
     pub deployment_type: ClusterDeploymentModel,
@@ -547,6 +548,11 @@ impl ComputeModel {
     #[getter]
     pub fn gc_inactive_hours(&self) -> pyo3::PyResult<i32> {
         Ok(self.gc_inactive_hours)
+    }
+
+    #[getter]
+    pub fn idle_timeout_mins(&self) -> pyo3::PyResult<Option<i32>> {
+        Ok(self.idle_timeout_mins)
     }
 
     #[getter]

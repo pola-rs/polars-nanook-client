@@ -1,6 +1,8 @@
 use chrono::{DateTime, Utc};
 #[cfg(feature = "server")]
 use garde::Validate;
+#[cfg(feature = "pyo3")]
+use pyo3::pyclass;
 #[cfg(feature = "server")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -11,6 +13,7 @@ const MIN_SHARE_LIFETIME: chrono::TimeDelta = chrono::TimeDelta::hours(1);
 
 /// A share link of a query, as members see it.
 #[cfg_attr(feature = "server", derive(JsonSchema))]
+#[cfg_attr(feature = "pyo3", pyclass(from_py_object, get_all))]
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct QueryShareModel {
     pub id: Uuid,

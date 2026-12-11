@@ -10,7 +10,9 @@ import polars as pl
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from datetime import timedelta
     from pathlib import Path
+    from uuid import UUID
 
     from polars_nanook._typing import (
         PlanType,
@@ -37,6 +39,7 @@ from polars.exceptions import (  # noqa: F401
 import polars_nanook.polars_nanook as pcr
 from polars_nanook.query.dst import DeltaDst, IcebergDst
 from polars_nanook.query.query_status import QueryStatus
+from polars_nanook.query.shared_query import DEFAULT_EXPIRES_IN, _share_finished_query
 
 DstT = TypeVar("DstT", DeltaDst, IcebergDst)
 
@@ -49,6 +52,7 @@ if TYPE_CHECKING:
     from polars_nanook.query import DirectQuery
     from polars_nanook.query.dst import Dst
     from polars_nanook.query.query_info import QueryInfo
+    from polars_nanook.query.shared_query import SharedQuery
 
 
 def format_result(
@@ -110,6 +114,8 @@ class QueryResult:
         self.status = status
         self._query = query
         self._deleted = False
+        # Set for proxy mode results, which have no `DirectQuery`.
+        self._workspace_id: UUID | None = None
 
     @property
     def head(self) -> DataFrame | None:
@@ -431,6 +437,37 @@ class QueryResult:
             raise ComputeError(msg)
 
         return self._query._stage_graph()
+
+    def share(
+        self, *, expires_in: timedelta | None = DEFAULT_EXPIRES_IN
+    ) -> SharedQuery:
+        """Create a link that shows the profile of this query to anyone who has it.
+
+        Whoever opens the link needs no account. They see the profile of this
+        query, but not the workspace, its other queries or the data.
+
+        Parameters
+        ----------
+        expires_in
+            How long the link keeps working, at least one hour. `None` makes a
+            link that never expires.
+
+        Examples
+        --------
+        >>> result = lf.remote(ctx).sink_parquet("s3://bucket/out/").await_result()
+        >>> result.share().url
+        'https://nanook.pola.rs/portal/share/query?token=...'
+        """
+        if self._workspace_id is not None:
+            workspace_id = self._workspace_id
+        elif self._query is not None:
+            workspace_id = self._query._share_workspace_id()
+        else:
+            msg = "the workspace of this query is not known"
+            raise InvalidOperationError(msg)
+        return _share_finished_query(
+            workspace_id, self.finished_task_info.id, expires_in
+        )
 
     def delete(self) -> None:
         """Delete anonymous results from the anonymous storage location.

@@ -555,6 +555,39 @@ impl ControlPlaneClient for AutoRefreshApiControlPlaneClient {
         Ok(queries.into_iter().map(|q| q.query).collect())
     }
 
+    async fn create_shared_query(
+        &self,
+        workspace_id: Uuid,
+        query_id: Uuid,
+        params: CreateQueryShareArgs,
+    ) -> Result<QueryShareModel, ApiError> {
+        self.call(move |client| async move {
+            client
+                .create_query_share(workspace_id, query_id, &params)
+                .await
+        })
+        .await
+    }
+
+    async fn get_shared_queries(
+        &self,
+        workspace_id: Uuid,
+        query_id: Uuid,
+    ) -> Result<Vec<QueryShareModel>, ApiError> {
+        self.call(|client| client.get_query_shares(workspace_id, query_id))
+            .await
+    }
+
+    async fn delete_shared_query(
+        &self,
+        workspace_id: Uuid,
+        query_id: Uuid,
+        share_id: Uuid,
+    ) -> Result<(), ApiError> {
+        self.call(move |client| client.delete_query_share(workspace_id, query_id, share_id))
+            .await
+    }
+
     async fn get_logged_in_user(&self) -> Result<UserModel, ApiError> {
         self.call(|client| client.get_logged_in_user()).await
     }

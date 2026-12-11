@@ -121,4 +121,8 @@ message QuerySettings {
   int32 priority = 11;
   // How far to run the pipeline. Defaults to executing the whole query.
   ExecuteUntil execute_until = 12;
+  // For an `ENGINE_GPU` query: fail when cudf-polars cannot run it, rather
+  // than run it on the CPU. Mirrors `raise_on_fail` of polars' `GPUEngine`,
+  // and like it defaults to falling back. Ignored for every other engine.
+  bool gpu_raise_on_fail = 13;
 }

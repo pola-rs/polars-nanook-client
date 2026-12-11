@@ -7,10 +7,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
+import polars as pl
+
 if TYPE_CHECKING:
     from typing import TypeAlias
 
-Engine: TypeAlias = Literal["auto", "streaming", "in-memory", "gpu"]
+# A `pl.GPUEngine` runs the query on GPUs as "gpu" does, and its
+# `raise_on_fail` says whether a query cudf-polars cannot run fails rather than
+# running on the CPU.
+Engine: TypeAlias = Literal["auto", "streaming", "in-memory", "gpu"] | pl.GPUEngine
 PlanTypePreference: TypeAlias = Literal["dot", "plain"]
 ShuffleCompression: TypeAlias = Literal["auto", "uncompressed", "lz4", "zstd"]
 ShuffleFormat: TypeAlias = Literal["auto", "ipc", "parquet"]
