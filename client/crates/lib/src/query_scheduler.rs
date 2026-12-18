@@ -71,6 +71,8 @@ type SchedulerGRPCClient = ClientServiceClient<
 const CLIENT_VERSION_HEADER_NAME: HeaderName = HeaderName::from_static("x-client-version");
 const POLARS_VERSION_HEADER_NAME: HeaderName = HeaderName::from_static("x-polars-version");
 const GRPC_RETRY_CONNECTION_DEADLINE: Duration = Duration::from_secs(60);
+/// The deadline of one request for a query result. The scheduler holds such a request until
+/// the result is ready or the deadline passes.
 const RESULT_WAIT: Duration = Duration::from_secs(10);
 
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(20);
@@ -521,12 +523,22 @@ impl SchedulerClient {
                     }
                     let mut req = Request::new(query_id.into());
                     req.set_timeout(wait);
+                    let sent = Instant::now();
 
+                    // The local timeout also bounds retries of an unavailable scheduler, which
+                    // the request's deadline doesn't.
                     match tokio::time::timeout(wait, client.get_query_result(req)).await {
                         Ok(Ok(response)) => {
                             return Ok(response.try_into_inner::<GetQueryResultResponse>()?);
                         },
                         Ok(Err(status)) if status.code() == Code::DeadlineExceeded => continue,
+                        // tonic ends a call at its deadline with `Cancelled`, not
+                        // `DeadlineExceeded`: its channel does, and a tonic server does.
+                        Ok(Err(status))
+                            if status.code() == Code::Cancelled && sent.elapsed() >= wait =>
+                        {
+                            continue;
+                        },
                         Ok(Err(status)) => return Err(ApiError::from(status)),
                         Err(_) => continue,
                     }
